@@ -320,13 +320,14 @@ Product we expect: "${String(name).replace(/"/g, "'").slice(0, 200)}"
 ${dept ? `Department we expect: ${dept}'s` : 'Department: any'}
 
 Reply with ONLY this JSON, nothing else:
-{"opened": true or false, "productPage": true or false, "sameProduct": true or false, "buyable": "yes" or "no" or "unknown", "department": "women" or "men" or "unisex" or "kids" or "unknown"}
+{"opened": true or false, "productPage": true or false, "sameProduct": true or false, "buyable": "yes" or "no" or "unknown", "department": "women" or "men" or "unisex" or "kids" or "unknown", "image": "address of the main product photo, or empty"}
 
 - opened: false if the page could not be fetched, or it is a bot check, "access denied", "browser not supported" or other page with no real product details on it.
 - productPage: true only for a page about one specific product — not a listing of many products, a search page, a category page or a home page.
 - sameProduct: true if the page is about the product we expect (small wording differences are fine; a different item is not).
 - buyable: "no" if the page says sold out, out of stock, no longer available, or every size is unavailable; "yes" if it shows the item can be bought now (a price with an add-to-bag button, or sizes to choose); "unknown" if it doesn't say.
-- department: from the page's breadcrumb, category, sizing or wording.`;
+- department: from the page's breadcrumb, category, sizing or wording.
+- image: the full web address of the main photo of this product, copied exactly from the page you fetched (not a logo or icon).  If the page doesn't show one, use "".  Never make one up.`;
 }
 
 // What the second opinion means for the link.  Returns null to leave the
@@ -341,7 +342,8 @@ export function judgeOpinion(op, dept) {
     return { alive: false, reason: "second opinion: " + d + "'s item" };
   }
   if (op.productPage === true && op.sameProduct === true) {
-    return { alive: true, stock: op.buyable === 'yes' ? 'in' : 'unknown', reason: 'second opinion: confirmed' + (op.buyable === 'yes' ? ' in stock' : '') };
+    return { alive: true, stock: op.buyable === 'yes' ? 'in' : 'unknown', image: typeof op.image === 'string' ? op.image : '',
+             reason: 'second opinion: confirmed' + (op.buyable === 'yes' ? ' in stock' : '') };
   }
   return null;
 }
@@ -599,7 +601,31 @@ export function extractPageFacts(html) {
   else if (flagsIn > 0) stock = 'in';
   else if (flagsOut > 0) stock = 'out';
   const isSoldOut = !isListing && stock === 'out';
-  return { title, ogTitle, isProduct, isListing, isSoldOut, stock };
+  // The product's photo (added 29 Nov 2026).  Web search results carry no
+  // image addresses, so the AI's "imageUrl" was a guess and photos didn't
+  // load.  Shops put the real one in the page: og:image, twitter:image, or
+  // the product data's "image".
+  const image = pick(/<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]*content=["']([^"']+)["']/i)
+             || pick(/<meta[^>]+content=["']([^"']+)["'][^>]*property=["']og:image(?::secure_url)?["']/i)
+             || pick(/<meta[^>]+name=["']twitter:image(?::src)?["'][^>]*content=["']([^"']+)["']/i)
+             || pick(/<meta[^>]+content=["']([^"']+)["'][^>]*name=["']twitter:image(?::src)?["']/i)
+             || pick(/"image"\s*:\s*\[?\s*"([^"]+)"/i)
+             || pick(/"image"\s*:\s*\[?\s*\{[^{}]*?"(?:url|contentUrl)"\s*:\s*"([^"]+)"/i);
+  return { title, ogTitle, isProduct, isListing, isSoldOut, stock, image };
+}
+
+// A photo address from a page, made absolute ("//cdn…" and "/images/…" are
+// common) and limited to ordinary web addresses.  '' if it isn't usable.
+export function cleanImageUrl(src, pageUrl) {
+  const raw = String(src || '').trim().replace(/\\\//g, '/');
+  if (!raw || /^data:/i.test(raw)) return '';
+  try {
+    const u = new URL(raw, pageUrl || undefined);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    if (u.protocol === 'http:') u.protocol = 'https:';
+    if (/\.(svg|ico)(\?|$)/i.test(u.pathname)) return '';      // logos and icons, not photos
+    return u.toString().slice(0, 1000);
+  } catch { return ''; }
 }
 
 function decodeEntities(s) {
@@ -708,7 +734,7 @@ async function checkProductPage(url, name) {
   if (looksLikeCategoryUrl(r.url || url) && (facts.isListing || !facts.isProduct)) {
     return { url, alive: false, reason: 'listing page, not a product' };
   }
-  return { url, alive: true, reason: 'ok', stock: facts.stock };
+  return { url, alive: true, reason: 'ok', stock: facts.stock, image: cleanImageUrl(facts.image, r.url || url) };
 }
 
 // Reads a slice of the page as lowercase text. If all we have is a HEAD
@@ -769,7 +795,11 @@ export default async function handler(req, res) {
           x.blocked = false;
           x.alive = op.verdict.alive;
           x.reason = op.verdict.reason;
-          if (op.verdict.alive) { x.stock = op.verdict.stock; confirmed++; } else removed++;
+          if (op.verdict.alive) {
+            x.stock = op.verdict.stock; confirmed++;
+            const img = cleanImageUrl(op.verdict.image, x.url);
+            if (img) x.image = img;
+          } else removed++;
         });
         secondLine = ' secondOpinion: asked=' + toAsk.length + ' confirmed=' + confirmed + ' removed=' + removed +
           ' couldNotOpen=' + unopened + (notes.length ? ' (' + [...new Set(notes)].join(', ') + ')' : '') +
@@ -799,8 +829,12 @@ export default async function handler(req, res) {
       (blocked.length ? ' || kept unchecked: ' + blocked.map(x => x.url + ' (' + (x.reason || 'blocked') + ')').join(' | ').slice(0, 1500) : ''));
     // "stock" is only sent when product names were (the current frontend):
     // 'in' = the page says it can be bought; 'unknown' = couldn't tell.
+    // photos found, for the log
+    const withImage = results.filter(x => x.alive && x.image).length;
+    if (names) console.log('[IMAGES] found=' + withImage + ' of ' + results.filter(x => x.alive).length + ' kept');
     return res.status(200).json({ results: results.map(x => names
-      ? { url: x.url, alive: x.alive, stock: stockOf(x) }
+      ? Object.assign({ url: x.url, alive: x.alive, stock: stockOf(x), checked: !x.blocked },
+                      x.image ? { image: x.image } : {})
       : { url: x.url, alive: x.alive }) });
   }
 

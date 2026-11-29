@@ -4895,8 +4895,11 @@ function makeImgHtml(item, i) {
     return elegantPlaceholder(item.retailer);
   }
   const proxy = esc(`https://images.weserv.nl/?url=${encodeURIComponent(item.imageUrl)}&w=600&output=jpg`);
+  // no-referrer: some shops refuse their photos to other sites, judged by
+  // which site is asking; not saying usually gets the photo (29 Nov 2026).
   return `<img src="${esc(item.imageUrl)}"
     alt="${esc(item.name)}"
+    referrerpolicy="no-referrer" loading="lazy"
     data-step="0"
     onerror="handleImgError(this,'${proxy}','ph${i}')"
     onload="this.style.opacity=1"
@@ -7129,6 +7132,13 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
         const r = checked.get(item.url);
         if (!r || !r.alive) return;
         if (r.stock === 'unknown') item.stockUnconfirmed = true;
+        // The shop blocked both checks: kept, but shown after checked pieces.
+        if (r.checked === false) item.unchecked = true;
+        // The real photo from the product page (29 Nov 2026).  The AI's own
+        // "imageUrl" is a guess — search results carry no image addresses —
+        // and never loaded in testing; a guess could even show a different
+        // product.  So: the page's photo, or the plain placeholder.
+        item.imageUrl = r.image || '';
         accept(item);
       });
     }
@@ -7183,6 +7193,13 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
   if (good.length < targetCount && overflow.length) {
     good = good.concat(overflow.slice(0, targetCount - good.length));
   }
+  // When there are more good pieces than places, show checked ones first
+  // (29 Nov 2026): confirmed in stock, then checked but stock not stated, then
+  // the ones a shop wouldn't let us check at all (a dead Net-a-Porter link got
+  // through that way).  Look searches keep close matches ahead of loose ones.
+  // Otherwise the AI's own order is kept.
+  const rank = i => (isLooseMatch(i) ? 4 : 0) + (i.unchecked ? 2 : 0) + (i.stockUnconfirmed ? 1 : 0);
+  good = good.map((it, k) => ({ it, k })).sort((a, b) => rank(a.it) - rank(b.it) || a.k - b.k).map(o => o.it);
   return good.slice(0, targetCount);
 }
 
