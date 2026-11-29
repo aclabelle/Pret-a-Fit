@@ -4983,6 +4983,7 @@ function makeImgHtml(item, i) {
   return `<img src="${esc(item.imageUrl)}"
     alt="${esc(item.name)}"
     referrerpolicy="no-referrer" loading="lazy"
+    data-orig="${esc(item.imageUrl)}"
     data-step="0"
     onerror="handleImgError(this,'${proxy}','ph${i}')"
     onload="this.style.opacity=1"
@@ -5008,6 +5009,23 @@ function handleImgError(img, proxyUrl, placeholderId) {
   img.style.display = 'none';
   const ph = document.getElementById(placeholderId);
   if (ph) ph.style.display = 'flex';
+  reportImageFailure(img.getAttribute('data-orig') || '');
+}
+
+/* Tell the server which found photos wouldn't display (29 Nov 2026), so the
+   logs can show why.  Collected for a moment and sent as one small message. */
+let imageFailures = [], imageFailureTimer = null;
+function reportImageFailure(url) {
+  if (!url) return;
+  imageFailures.push(url);
+  clearTimeout(imageFailureTimer);
+  imageFailureTimer = setTimeout(() => {
+    const list = imageFailures.splice(0, 12);
+    try {
+      fetch('/api/search', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ imageFailed: list }) }).catch(() => {});
+    } catch (e) {}
+  }, 2000);
 }
 
 function elegantPlaceholder(retailer) {

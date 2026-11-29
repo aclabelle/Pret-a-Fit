@@ -77,9 +77,11 @@ const REFILL_WEB_SEARCHES = Math.min(MAX_WEB_SEARCHES, Math.max(1, parseInt(proc
 /* Occasion searches show 8 results rather than 4 (29 Nov 2026), so their
    first round gets a bigger budget — cheaper than a whole top-up round.
    8 web searches found 8 products in the first live test (6 survived the
-   checks), so it was raised to 10 the same evening (owner's decision).
-     SEARCH_WIDE_WEB_SEARCHES  (default 10, at most 10) */
-const WIDE_WEB_SEARCHES = Math.min(10, Math.max(1, parseInt(process.env.SEARCH_WIDE_WEB_SEARCHES || '10', 10) || 10));
+   checks); 10 was tried the same evening and found 12, but cost $0.45, not
+   the ~$0.31 expected — each extra search adds results that every later
+   step re-reads (156k input tokens against 79k) — so it's back to 8.
+     SEARCH_WIDE_WEB_SEARCHES  (default 8, at most 10) */
+const WIDE_WEB_SEARCHES = Math.min(10, Math.max(1, parseInt(process.env.SEARCH_WIDE_WEB_SEARCHES || '8', 10) || 8));
 
 /* ── Second opinion on links a shop won't let us check (28 Nov 2026) ──────
    ASOS, Nordstrom, Farfetch, Net-a-Porter and Saks block our own checker, so
@@ -315,7 +317,7 @@ export function expectedDepartment(gender) {
 }
 
 export function secondOpinionPrompt(url, name, dept) {
-  return `Open this product link with web_fetch (once), then check it.
+  return `Open this product link with web_fetch (follow a redirect if it gives one), then check it.
 
 Link: ${url}
 Product we expect: "${String(name).replace(/"/g, "'").slice(0, 200)}"
@@ -363,7 +365,9 @@ async function secondOpinion(url, name, gender) {
   const body = {
     model: VERIFY_MODEL,
     max_tokens: 2000,
-    tools: [{ type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 1, max_content_tokens: 8000, allowed_domains: [host] }],
+    // max_uses 2: a page that redirects needs a second fetch (one check
+    // ended "max_uses_exceeded" on 29 Nov 2026).
+    tools: [{ type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 2, max_content_tokens: 8000, allowed_domains: [host] }],
     messages: [{ role: 'user', content: secondOpinionPrompt(url, name, dept) }]
   };
   const think = thinkingFor(VERIFY_MODEL);
@@ -770,6 +774,16 @@ export default async function handler(req, res) {
   } = req.body;
   const shop = cleanShop(req.body.shop);
 
+  // ── A photo that wouldn't display (added 29 Nov 2026) ────────────────────
+  // The app reports product photos that failed both directly and through the
+  // photo service, so the logs show why found photos aren't appearing.
+  if (req.body.imageFailed) {
+    const list = (Array.isArray(req.body.imageFailed) ? req.body.imageFailed : [req.body.imageFailed])
+      .slice(0, 12).map(u => String(u || '').replace(/[\r\n]/g, ' ').slice(0, 200));
+    console.log('[IMG-FAIL] ' + list.join(' | '));
+    return res.status(200).json({ ok: true });
+  }
+
   // ── URL validation mode ──────────────────────────────────────────────────
   // The frontend sends a list of URLs and we check which ones are alive.
   if (validateUrls) {
@@ -832,8 +846,9 @@ export default async function handler(req, res) {
     // "stock" is only sent when product names were (the current frontend):
     // 'in' = the page says it can be bought; 'unknown' = couldn't tell.
     // photos found, for the log
-    const withImage = results.filter(x => x.alive && x.image).length;
-    if (names) console.log('[IMAGES] found=' + withImage + ' of ' + results.filter(x => x.alive).length + ' kept');
+    const withImage = results.filter(x => x.alive && x.image);
+    if (names) console.log('[IMAGES] found=' + withImage.length + ' of ' + results.filter(x => x.alive).length + ' kept' +
+      (withImage.length ? ' | ' + withImage.map(x => x.image.slice(0, 160)).join(' | ') : ''));
     return res.status(200).json({ results: results.map(x => names
       ? Object.assign({ url: x.url, alive: x.alive, stock: stockOf(x), checked: !x.blocked },
                       x.image ? { image: x.image } : {})
