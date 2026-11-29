@@ -3395,7 +3395,7 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
       <div class="form-grid">
         <div class="field">
           <label>Currency</label>
-          <select class="text-input" id="currency">
+          <select class="text-input" id="currency" onchange="chooseCurrency(this.value)">
             <option value="USD">USD $</option>
             <option value="GBP">GBP £</option>
             <option value="EUR">EUR €</option>
@@ -3404,6 +3404,10 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
             <option value="CAD">CAD C$</option>
             <option value="JPY">JPY ¥</option>
             <option value="HKD">HKD HK$</option>
+            <option value="AED">AED</option>
+            <option value="INR">INR ₹</option>
+            <option value="BRL">BRL R$</option>
+            <option value="ZAR">ZAR R</option>
           </select>
         </div>
         <div class="field">
@@ -3543,7 +3547,10 @@ const profile = {
   dueMonth: '',
   // How often renewal reminders arrive: '' / 'every' = before every charge
   // (the default), 'biannual' = twice a year. Read by api/renewal-reminders.js.
-  billingEmails: ''
+  billingEmails: '',
+  // The currency they picked themselves ('' = never picked: follow the
+  // shipping location).  See applyDefaultCurrency().
+  currency: ''
 };
 const session = {
   occasionParent: '', occasionChild: '', climate: '',
@@ -3963,7 +3970,10 @@ function goTo(id) {
 function showScreen(id) {
   const el = document.getElementById(id);
   // Height bands depend on the gender chosen earlier, so build them on entry
-  if (id === 'screen-app') { renderWearWhen(); dueMonthNudgeCheck(); refreshPlansPrompts(); }
+  if (id === 'screen-app') {
+    if (!currencySetThisVisit) applyDefaultCurrency();
+    renderWearWhen(); dueMonthNudgeCheck(); refreshPlansPrompts();
+  }
   if (id === 'screen-sizing') {
     renderHeightOptions('heightRow');
     renderDueMonthOptions('dueMonthInput');
@@ -4427,6 +4437,75 @@ function selectClimate(el) {
   session.climate = el.dataset.value;
 }
 
+/* ── Currency (added 29 Nov 2026) ───────────────────────────────────────────
+   The budget's currency starts as the one for where they ship to, or USD if
+   the location is blank or its currency isn't offered.  Once they pick one
+   themselves it's kept — on every device, if they're signed in — and stops
+   following the location.  A saved search still re-runs in its own currency
+   without changing that choice. */
+const CURRENCY_SYMBOLS = {USD:'$', GBP:'£', EUR:'€', SGD:'S$', AUD:'A$', CAD:'C$', JPY:'¥', HKD:'HK$',
+                          AED:'AED ', INR:'₹', BRL:'R$', ZAR:'R'};
+// Countries first, then cities, so "London, Ontario" is Canada and
+// "Paris, Texas" is the US.  Matched as whole words, ignoring accents.
+const CURRENCY_PLACES = [
+  // US states as well (New York and Washington are in the city list below),
+  // so "Paris, Texas" isn't read as Paris, France
+  ['USD', ['united states', 'usa', 'u\\.s\\.a?\\.?', 'america', 'alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut', 'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey', 'new mexico', 'north carolina', 'north dakota', 'ohio', 'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'west virginia', 'wisconsin', 'wyoming']],
+  ['CAD', ['canada', 'ontario', 'quebec', 'british columbia', 'alberta']],
+  ['GBP', ['united kingdom', 'uk', 'u\\.k\\.?', 'great britain', 'britain', 'england', 'scotland', 'wales', 'northern ireland']],
+  ['AUD', ['australia']],
+  ['SGD', ['singapore']],
+  ['HKD', ['hong kong']],
+  ['JPY', ['japan']],
+  ['AED', ['united arab emirates', 'uae', 'u\\.a\\.e\\.?', 'emirates']],
+  ['INR', ['india']],
+  ['BRL', ['brazil', 'brasil']],
+  ['ZAR', ['south africa']],
+  ['EUR', ['france', 'germany', 'deutschland', 'italy', 'italia', 'spain', 'espana', 'netherlands', 'holland',
+           'ireland', 'belgium', 'portugal', 'austria', 'finland', 'greece', 'luxembourg', 'estonia', 'latvia',
+           'lithuania', 'slovakia', 'slovenia', 'malta', 'cyprus', 'croatia', 'monaco']],
+  // cities
+  ['USD', ['new york', 'nyc', 'los angeles', 'san francisco', 'chicago', 'miami', 'boston', 'seattle', 'austin', 'houston', 'dallas', 'atlanta', 'washington']],
+  ['CAD', ['toronto', 'vancouver', 'montreal', 'calgary', 'ottawa', 'edmonton']],
+  ['GBP', ['london', 'manchester', 'edinburgh', 'glasgow', 'bristol', 'leeds', 'liverpool', 'belfast', 'cardiff', 'brighton']],
+  ['AUD', ['sydney', 'melbourne', 'brisbane', 'perth', 'adelaide', 'canberra', 'gold coast']],
+  ['JPY', ['tokyo', 'osaka', 'kyoto', 'yokohama', 'nagoya', 'sapporo', 'fukuoka']],
+  ['AED', ['dubai', 'abu dhabi', 'sharjah']],
+  ['INR', ['mumbai', 'delhi', 'new delhi', 'bangalore', 'bengaluru', 'chennai', 'hyderabad', 'kolkata', 'pune']],
+  ['BRL', ['sao paulo', 'rio de janeiro', 'rio', 'brasilia']],
+  ['ZAR', ['johannesburg', 'cape town', 'durban', 'pretoria']],
+  ['EUR', ['paris', 'lyon', 'marseille', 'nice', 'berlin', 'munich', 'hamburg', 'frankfurt', 'cologne', 'milan', 'rome',
+           'florence', 'naples', 'madrid', 'barcelona', 'seville', 'valencia', 'amsterdam', 'rotterdam', 'dublin',
+           'brussels', 'antwerp', 'lisbon', 'porto', 'vienna', 'helsinki', 'athens']]
+];
+
+function currencyForLocation(text) {
+  const t = String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (!t.trim()) return '';
+  for (const [code, words] of CURRENCY_PLACES) {
+    for (const w of words) {
+      if (new RegExp('(^|[^a-z])' + w + '($|[^a-z])').test(t)) return code;
+    }
+  }
+  return '';
+}
+
+var currencySetThisVisit = false;
+function applyDefaultCurrency() {
+  const sel = document.getElementById('currency');
+  if (!sel) return;
+  currencySetThisVisit = true;
+  const wanted = profile.currency || currencyForLocation(profile.location) || 'USD';
+  sel.value = [...sel.options].some(o => o.value === wanted) ? wanted : 'USD';
+  session.currency = sel.value;
+}
+
+function chooseCurrency(code) {
+  profile.currency = code;
+  session.currency = code;
+  saveProfileToClerk();     // does nothing for guests; kept for this visit
+}
+
 /* ── Complete onboarding → show auth screen ── */
 function completeOnboarding() {
   profile.sizeSystem = document.getElementById('sizeSystem').value;
@@ -4434,6 +4513,7 @@ function completeOnboarding() {
   profile.location = document.getElementById('locationInput').value.trim();
   if (!profile.size) { alert('Please select your size.'); return; }
   if (!profile.location) { alert('Please enter your shipping location.'); return; }
+  applyDefaultCurrency();
   // Go to auth screen; if already logged in, skip straight to app
   if (clerkInstance && clerkInstance.user) {
     saveProfileToClerk();
@@ -4467,7 +4547,8 @@ async function saveProfileToClerk() {
           location: profile.location,
           height: profile.height,
           dueMonth: profile.dueMonth,
-          billingEmails: profile.billingEmails
+          billingEmails: profile.billingEmails,
+          currency: profile.currency || ''
         }
       }
     });
@@ -4484,6 +4565,7 @@ async function loadProfileFromClerk() {
     // Restore all profile fields
     Object.assign(profile, saved);
     if (migrateLegacyBody()) saveProfileToClerk();
+    applyDefaultCurrency();
     return true;
   } catch(e) {
     return false;
@@ -4698,6 +4780,7 @@ async function enterApp() {
   if (clerkInstance && clerkInstance.user) {
     await loadProfileFromClerk();
   }
+  applyDefaultCurrency();
   if (dest === 'screen-profile') {
     openProfile();
   } else if (dest === 'screen-wishlist') {
@@ -4752,7 +4835,7 @@ function clearPersonalState() {
   Object.assign(profile, {
     gender: '', body: '', colourMethod: '', colourTone: '', colourSeason: '',
     vibes: [], muses: [], retailers: [], sizeSystem: 'US', size: '', location: '', height: '',
-    dueMonth: '', billingEmails: ''
+    dueMonth: '', billingEmails: '', currency: ''
   });
 
   Object.assign(session, {
@@ -5369,7 +5452,7 @@ function buildPhotoSearchPrompt(count, exclude=[]) {
   const currency = document.getElementById('currency').value;
   const priceMin = document.getElementById('priceMin').value;
   const priceMax = document.getElementById('priceMax').value;
-  const syms = {USD:'$',GBP:'£',EUR:'€',SGD:'S$',AUD:'A$',CAD:'C$',JPY:'¥',HKD:'HK$'};
+  const syms = CURRENCY_SYMBOLS;
   const sym = syms[currency] || currency;
   const focusHint = session.shopLookFocus ? `The user wants to focus on: "${session.shopLookFocus}".` : 'Identify the main clothing item(s) visible.';
   const seeText = (document.getElementById('shopLookSee') || {}).value || session.shopLookDescription || '';
@@ -5425,7 +5508,7 @@ function buildPairingPrompt(count, exclude=[]) {
   const currency = document.getElementById('currency').value;
   const priceMin = document.getElementById('priceMin').value;
   const priceMax = document.getElementById('priceMax').value;
-  const syms = {USD:'$',GBP:'£',EUR:'€',SGD:'S$',AUD:'A$',CAD:'C$',JPY:'¥',HKD:'HK$'};
+  const syms = CURRENCY_SYMBOLS;
   const sym = syms[currency] || currency;
   const vibeNote = profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '';
   const museNote = profile.muses.length ? `Style muses: ${profile.muses.join(', ')}.` : '';
@@ -5474,7 +5557,7 @@ function buildPrompt(count, exclude=[]) {
   const currency = document.getElementById('currency').value;
   const priceMin = document.getElementById('priceMin').value;
   const priceMax = document.getElementById('priceMax').value;
-  const syms = {USD:'$',GBP:'£',EUR:'€',SGD:'S$',AUD:'A$',CAD:'C$',JPY:'¥',HKD:'HK$'};
+  const syms = CURRENCY_SYMBOLS;
   const sym = syms[currency] || currency;
   const occasion = session.occasionChild || session.occasionParent;
   const vibeNote = profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '';
@@ -5542,7 +5625,7 @@ function buildShopMorePrompt(count, exclude=[]) {
   const currency = document.getElementById('currency').value;
   const priceMin = document.getElementById('priceMin').value;
   const priceMax = document.getElementById('priceMax').value;
-  const syms = {USD:'$',GBP:'£',EUR:'€',SGD:'S$',AUD:'A$',CAD:'C$',JPY:'¥',HKD:'HK$'};
+  const syms = CURRENCY_SYMBOLS;
   const sym = syms[currency] || currency;
   const budget = priceMin && priceMax
     ? `${sym}${priceMin}–${sym}${priceMax} ${currency}`
@@ -8961,7 +9044,7 @@ async function saveSearchToWishlist(items) {
   const currency = document.getElementById('currency').value;
   const priceMin = document.getElementById('priceMin').value;
   const priceMax = document.getElementById('priceMax').value;
-  const syms = {USD:'$',GBP:'£',EUR:'€',SGD:'S$',AUD:'A$',CAD:'C$',JPY:'¥',HKD:'HK$'};
+  const syms = CURRENCY_SYMBOLS;
   const sym = syms[currency] || currency;
   const occasion = session.occasionChild || session.occasionParent || 'Search';
   const detail = [
@@ -9418,6 +9501,7 @@ function saveProfileEdit() {
     profile.size = document.getElementById('profileSizeEdit').value;
     profile.location = document.getElementById('profileLocationEdit').value.trim();
     // profile.height is set directly by selectSingle() when a band is tapped
+    applyDefaultCurrency();   // follows the new location unless they've picked one
   }
 
   profileTempValues = {};

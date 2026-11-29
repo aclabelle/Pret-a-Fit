@@ -76,8 +76,10 @@ const MAX_WEB_SEARCHES = Math.min(10, Math.max(1, parseInt(process.env.SEARCH_MA
 const REFILL_WEB_SEARCHES = Math.min(MAX_WEB_SEARCHES, Math.max(1, parseInt(process.env.SEARCH_REFILL_WEB_SEARCHES || '4', 10) || 4));
 /* Occasion searches show 8 results rather than 4 (29 Nov 2026), so their
    first round gets a bigger budget — cheaper than a whole top-up round.
-     SEARCH_WIDE_WEB_SEARCHES  (default 8, at most 10) */
-const WIDE_WEB_SEARCHES = Math.min(10, Math.max(1, parseInt(process.env.SEARCH_WIDE_WEB_SEARCHES || '8', 10) || 8));
+   8 web searches found 8 products in the first live test (6 survived the
+   checks), so it was raised to 10 the same evening (owner's decision).
+     SEARCH_WIDE_WEB_SEARCHES  (default 10, at most 10) */
+const WIDE_WEB_SEARCHES = Math.min(10, Math.max(1, parseInt(process.env.SEARCH_WIDE_WEB_SEARCHES || '10', 10) || 10));
 
 /* ── Second opinion on links a shop won't let us check (28 Nov 2026) ──────
    ASOS, Nordstrom, Farfetch, Net-a-Porter and Saks block our own checker, so
