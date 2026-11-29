@@ -1365,6 +1365,17 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   margin: 0 auto 8px;
   display: block;
 }
+.camera-countdown {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: Georgia, serif; font-size: 96px; line-height: 1; color: #fff;
+  text-shadow: 0 2px 14px rgba(0,0,0,0.55); background: rgba(28,23,18,0.18);
+  pointer-events: none;
+}
+.camera-countdown.flash { background: rgba(255,255,255,0.85); }
+.camera-timer-choice {
+  display: flex; gap: 8px; align-items: center; justify-content: center;
+  font-size: 12px; color: var(--charcoal); margin-top: 0.6rem;
+}
 .camera-note {
   background: var(--linen); border-left: 3px solid var(--bark);
   padding: 0.8rem 1rem; margin: 0 0 1rem; font-size: 13px; line-height: 1.65;
@@ -2663,6 +2674,13 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
             </div>
           </div>
           <div class="photo-tip-item">
+            <div class="photo-tip-icon"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/></svg></div>
+            <div>
+              <div class="photo-tip-label">Use the timer</div>
+              <div class="photo-tip-text">Prop your device up, tap Take photo, then step back into place. The photo is taken when the countdown ends, with a beep each second so you can hear it from across the room.</div>
+            </div>
+          </div>
+          <div class="photo-tip-item">
             <div class="photo-tip-icon"><svg viewBox="0 0 16 16"><circle cx="8" cy="6" r="3"/><path d="M2 14c0-3 2.7-5 6-5s6 2 6 5"/></svg></div>
             <div>
               <div class="photo-tip-label">Wear fitted clothing</div>
@@ -2674,7 +2692,15 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
 
       <!-- Camera preview -->
       <div style="width:100%;text-align:center;margin-bottom:1rem;">
-        <video id="bodyCameraPreview" style="display:none;width:100%;max-width:320px;border:0.5px solid var(--dust);" autoplay playsinline muted></video>
+        <div style="position:relative;display:inline-block;width:100%;max-width:320px;">
+          <video id="bodyCameraPreview" style="display:none;width:100%;border:0.5px solid var(--dust);" autoplay playsinline muted></video>
+          <div id="bodyCountdown" class="camera-countdown" aria-live="assertive" style="display:none;"></div>
+        </div>
+        <div id="bodyTimerChoice" class="camera-timer-choice" style="display:none;">
+          Timer:
+          <button type="button" class="quick-chip" data-secs="3" onclick="setBodyTimer(3)">3 sec</button>
+          <button type="button" class="quick-chip selected" data-secs="10" onclick="setBodyTimer(10)">10 sec</button>
+        </div>
         <canvas id="bodyCameraCanvas" style="display:none;"></canvas>
         <div id="bodyCameraCapture1Wrap" style="display:none;">
           <img id="bodyCameraCapture1Preview" style="width:100%;max-width:240px;border:0.5px solid var(--dust);" src="" alt="Your photo" />
@@ -2701,7 +2727,8 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
         <button class="btn-back" onclick="resetQuizMethod()">← Change method</button>
         <div style="display:flex;gap:12px;align-items:center;">
           <button class="btn-next" id="bodyCameraStartBtn" onclick="startBodyCamera()">Start camera</button>
-          <button class="btn-next" id="bodyCameraCaptureBtn" style="display:none;" onclick="captureBodyShot()">Take photo</button>
+          <button class="btn-next" id="bodyCameraCaptureBtn" style="display:none;" onclick="startBodyCountdown()">Take photo</button>
+          <button class="btn-back" id="bodyCameraCancelBtn" style="display:none;" onclick="cancelBodyCountdown()">Cancel timer</button>
           <button class="btn-back" id="bodyCameraRetakeBtn" style="display:none;" onclick="startBodyCamera()">Retake</button>
           <button class="btn-next" id="bodyCameraAnalyseBtn" style="display:none;" onclick="analyseBodyCamera()">Analyse my photo</button>
         </div>
@@ -7584,6 +7611,7 @@ let bodyCameraStream = null;
 let bodyCameraPhotoBase64 = null;
 
 async function startBodyCamera() {
+  cancelBodyCountdown();
   cameraNote('bodyCameraNote', '');
   bodyCameraPhotoBase64 = null;
   ['bodyCameraCapture1Wrap', 'bodyCameraResult', 'quizContinueWrap'].forEach(function (id) { document.getElementById(id).style.display = 'none'; });
@@ -7594,6 +7622,7 @@ async function startBodyCamera() {
     bodyCameraStream = await openCamera(video, 'bodyCameraSwitchBtn');
     document.getElementById('bodyCameraStartBtn').style.display = 'none';
     document.getElementById('bodyCameraCaptureBtn').style.display = 'inline-block';
+    document.getElementById('bodyTimerChoice').style.display = 'flex';
   } catch(err) {
     document.getElementById('bodyCameraStartBtn').style.display = 'inline-block';
     cameraNote('bodyCameraNote', "We couldn't open your camera — it may be switched off, in use by another app, or not allowed for this site. You can upload a photo instead.");
@@ -7602,6 +7631,87 @@ async function startBodyCamera() {
 
 function switchBodyCamera() {
   if (moveToNextCamera()) startBodyCamera();
+}
+
+/* Countdown before the body photo (added 29 Nov 2026): tapping "Take photo"
+   with an arm stretched out put the arm in the picture.  The tap now starts
+   a countdown (10 seconds by default, 3 for someone with a helper), shown
+   over the preview with a soft beep each second, then takes the photo. */
+var bodyTimerSecs = 10;
+var bodyCountdownTimer = null;
+var countdownAudio = null;
+
+function setBodyTimer(secs) {
+  bodyTimerSecs = secs;
+  document.querySelectorAll('#bodyTimerChoice .quick-chip').forEach(function (b) {
+    b.classList.toggle('selected', Number(b.dataset.secs) === secs);
+  });
+}
+
+function countdownBeep(last) {
+  try {
+    if (!countdownAudio) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      countdownAudio = new AC();
+    }
+    var ctx = countdownAudio, osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.frequency.value = last ? 1320 : 880;
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + (last ? 0.35 : 0.12));
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + (last ? 0.4 : 0.15));
+  } catch (e) {}
+}
+
+function showBodyCountdownUi(running) {
+  document.getElementById('bodyCameraCaptureBtn').style.display = running ? 'none' : 'inline-block';
+  document.getElementById('bodyCameraCancelBtn').style.display = running ? 'inline-block' : 'none';
+  document.getElementById('bodyTimerChoice').style.display = running ? 'none' : 'flex';
+  var sw = document.getElementById('bodyCameraSwitchBtn');
+  if (sw && running) sw.style.display = 'none';
+  else if (sw && cameraDeviceIds.length > 1) sw.style.display = 'inline-block';
+}
+
+async function startBodyCountdown() {
+  var video = document.getElementById('bodyCameraPreview');
+  // Check the camera is really sending a picture before asking them to pose.
+  if (!(await waitForCameraPicture(video, 3000))) {
+    cameraNote('bodyCameraNote', "Your camera hasn't started sending a picture yet. Give it a moment and try again, or try \u201cSwitch camera\u201d if you see it.");
+    return;
+  }
+  if (pictureLooksBlank(video)) { cameraNote('bodyCameraNote', BLANK_PICTURE_NOTE); return; }
+  cameraNote('bodyCameraNote', '');
+  if (countdownAudio && countdownAudio.state === 'suspended') { try { countdownAudio.resume(); } catch (e) {} }
+  var left = bodyTimerSecs;
+  var shown = document.getElementById('bodyCountdown');
+  shown.classList.remove('flash');
+  shown.textContent = left;
+  shown.style.display = 'flex';
+  showBodyCountdownUi(true);
+  countdownBeep(false);
+  clearInterval(bodyCountdownTimer);
+  bodyCountdownTimer = setInterval(function () {
+    left--;
+    if (left > 0) { shown.textContent = left; countdownBeep(false); return; }
+    clearInterval(bodyCountdownTimer); bodyCountdownTimer = null;
+    countdownBeep(true);
+    shown.textContent = '';
+    shown.classList.add('flash');
+    setTimeout(function () {
+      shown.style.display = 'none'; shown.classList.remove('flash');
+      showBodyCountdownUi(false);
+      captureBodyShot();
+    }, 120);
+  }, 1000);
+}
+
+function cancelBodyCountdown() {
+  clearInterval(bodyCountdownTimer); bodyCountdownTimer = null;
+  var shown = document.getElementById('bodyCountdown');
+  if (shown) { shown.style.display = 'none'; shown.classList.remove('flash'); }
+  if (document.getElementById('bodyCameraCancelBtn')) showBodyCountdownUi(false);
 }
 
 async function captureBodyShot() {
@@ -7626,6 +7736,7 @@ async function captureBodyShot() {
   video.style.display = 'none';
   document.getElementById('bodyCameraCaptureBtn').style.display = 'none';
   document.getElementById('bodyCameraSwitchBtn').style.display = 'none';
+  document.getElementById('bodyTimerChoice').style.display = 'none';
   document.getElementById('bodyCameraAnalyseBtn').style.display = 'inline-block';
   document.getElementById('bodyCameraRetakeBtn').style.display = 'inline-block';
   if (bodyCameraStream) { bodyCameraStream.getTracks().forEach(t => t.stop()); bodyCameraStream = null; }
@@ -7771,6 +7882,8 @@ function resetQuizMethod() {
   document.getElementById('bodyCameraAnalyseBtn').style.display = 'none';
   document.getElementById('bodyCameraRetakeBtn').style.display = 'none';
   document.getElementById('bodyCameraSwitchBtn').style.display = 'none';
+  document.getElementById('bodyTimerChoice').style.display = 'none';
+  cancelBodyCountdown();
   cameraNote('bodyCameraNote', '');
   quizPhotoBase64 = null;
   quizResultBody = '';
@@ -8529,6 +8642,7 @@ async function finishAssessmentToProfile(message) {
 
 /* Leaving a camera assessment part-way shouldn't leave the camera light on. */
 function stopAssessmentCameras() {
+  try { cancelBodyCountdown(); } catch (e) {}
   try { if (bodyCameraStream) { bodyCameraStream.getTracks().forEach(t => t.stop()); bodyCameraStream = null; } } catch (e) {}
   try { if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; } } catch (e) {}
 }
