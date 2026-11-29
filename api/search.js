@@ -74,6 +74,10 @@ const MAX_WEB_SEARCHES = Math.min(10, Math.max(1, parseInt(process.env.SEARCH_MA
    into the prompt, so this saves on tokens as well as search fees.
      SEARCH_REFILL_WEB_SEARCHES  (default 4) */
 const REFILL_WEB_SEARCHES = Math.min(MAX_WEB_SEARCHES, Math.max(1, parseInt(process.env.SEARCH_REFILL_WEB_SEARCHES || '4', 10) || 4));
+/* Occasion searches show 8 results rather than 4 (29 Nov 2026), so their
+   first round gets a bigger budget — cheaper than a whole top-up round.
+     SEARCH_WIDE_WEB_SEARCHES  (default 8, at most 10) */
+const WIDE_WEB_SEARCHES = Math.min(10, Math.max(1, parseInt(process.env.SEARCH_WIDE_WEB_SEARCHES || '8', 10) || 8));
 
 /* ── Second opinion on links a shop won't let us check (28 Nov 2026) ──────
    ASOS, Nordstrom, Farfetch, Net-a-Porter and Saks block our own checker, so
@@ -819,7 +823,8 @@ export default async function handler(req, res) {
     : prompt;
   const resolvedMode = mode || (looksLikeSearch ? 'search' : 'quiz');
   const isRefill = req.body.round === 'refill';
-  const searchBudget = isRefill ? REFILL_WEB_SEARCHES : MAX_WEB_SEARCHES;
+  const isWide = !isRefill && req.body.breadth === 'wide';
+  const searchBudget = isRefill ? REFILL_WEB_SEARCHES : isWide ? WIDE_WEB_SEARCHES : MAX_WEB_SEARCHES;
   const isOutfitSearch = resolvedMode === 'search';
   const isFitCheck = resolvedMode === 'fitcheck';
   const isGuide = resolvedMode === 'guide';
@@ -950,7 +955,7 @@ Respond with a raw JSON array only. No markdown, no preamble, no explanation.`;
 
       // Log before anything else can return early — a reply that got truncated
       // still cost money, and those are exactly the calls worth seeing.
-      logCost(isRefill ? 'refill' : resolvedMode, data.usage);
+      logCost(isRefill ? 'refill' : isWide ? resolvedMode + '-wide' : resolvedMode, data.usage);
       allContent.push(...(data.content || []));
 
       if (data.stop_reason !== 'pause_turn') break;
