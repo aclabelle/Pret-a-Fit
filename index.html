@@ -840,6 +840,14 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   .nav-long { display: none; }
   .nav-short { display: inline; }
 }
+/* Small phones, once "Plans" joined the menu (29 Nov 2026): a little less
+   spacing so the logo keeps clear of the first link. */
+@media (max-width: 540px) { .app-topbar { gap: 14px; } }
+@media (max-width: 420px) {
+  .app-topbar { padding-left: 1.1rem; padding-right: 1.1rem; }
+  .app-nav { gap: 0.75rem; }
+  .app-nav-link { letter-spacing: 0.1em; }
+}
 
 /* ── Editorial pages ── */
 .editorial-body {
@@ -1373,6 +1381,21 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   margin: 0 auto 8px;
   display: block;
 }
+.search-allowance-line {
+  text-align: center; font-size: 12px; line-height: 1.6; color: var(--charcoal);
+  margin: 0.8rem 0 0;
+}
+.search-allowance-line .link-btn, .plans-note .link-btn {
+  background: none; border: none; padding: 0; cursor: pointer; font: inherit;
+  color: var(--bark); text-decoration: underline; text-underline-offset: 3px;
+}
+.faq-link { color: var(--bark); text-decoration: none; }
+.plans-note {
+  max-width: 520px; margin: 2.5rem auto 0; padding: 1.1rem 1.25rem;
+  background: var(--linen); border-left: 3px solid var(--bark);
+  font-size: 13px; line-height: 1.7; color: var(--charcoal); text-align: left;
+}
+.plans-note strong { color: var(--ink); font-weight: 500; }
 .camera-countdown {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-family: Georgia, serif; font-size: 96px; line-height: 1; color: #fff;
@@ -3293,12 +3316,16 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   <div class="app-topbar">
     <div class="app-logo-small">prêt-à-<em>fit</em></div>
     <nav class="app-nav">
+      <!-- "Plans" (added 29 Nov 2026): for guests and free users only, so the
+           plans can be found before the free search runs out.  Hidden once
+           someone subscribes or has a gift — see refreshPlansPrompts(). -->
+      <button class="app-nav-link" id="navPlans" onclick="openPlansFromMenu()">Plans</button>
       <button class="app-nav-link" onclick="openWishlist()">Saved</button>
       <button class="app-nav-link" onclick="openGiftScreen()"><span class="nav-long">Give a gift</span><span class="nav-short">Gifts</span></button>
       <button class="app-nav-link nav-wide-only" onclick="goTo('screen-about')">About</button>
       <button class="app-nav-link" onclick="openFaq('screen-app')">FAQ</button>
       <button class="app-nav-link nav-wide-only" onclick="goTo('screen-contact')">Contact</button>
-      <button class="app-nav-link" onclick="openProfile()">Edit profile</button>
+      <button class="app-nav-link" onclick="openProfile()"><span class="nav-long">Edit profile</span><span class="nav-short">Profile</span></button>
       <div id="userAvatarWrap" style="display:none;">
         <button class="user-avatar" id="userAvatarBtn" onclick="handleUserMenu()" title="Account"></button>
       </div>
@@ -3440,6 +3467,9 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
     </div>
 
     <button class="search-btn" id="searchBtn" onclick="findOutfits()">Find my outfits</button>
+    <!-- Searches left, or (for guests and free users) a quiet way to the
+         plans.  Filled in by refreshPlansPrompts(). -->
+    <p class="search-allowance-line" id="searchAllowanceLine" style="display:none;"></p>
     <div class="results-area" id="resultsArea"></div>
 
   </div>
@@ -3933,7 +3963,7 @@ function goTo(id) {
 function showScreen(id) {
   const el = document.getElementById(id);
   // Height bands depend on the gender chosen earlier, so build them on entry
-  if (id === 'screen-app') { renderWearWhen(); dueMonthNudgeCheck(); }
+  if (id === 'screen-app') { renderWearWhen(); dueMonthNudgeCheck(); refreshPlansPrompts(); }
   if (id === 'screen-sizing') {
     renderHeightOptions('heightRow');
     renderDueMonthOptions('dueMonthInput');
@@ -4232,6 +4262,7 @@ function selectTier0(type, el) {
   // Fit check hides the shopping-only controls; every other mode needs them back
   setShoppingControlsVisible(type !== 'fitcheck');
   dueMonthNudgeCheck();
+  setTimeout(refreshPlansPrompts, 0);   // after the type is recorded below
   const searchBtn = document.getElementById('searchBtn');
   if (searchBtn) searchBtn.textContent = type === 'fitcheck' ? 'Check this piece' : 'Find my outfits';
 
@@ -6026,6 +6057,56 @@ function takePendingSubscribe() {
   } catch (e) { return false; }
 }
 
+/* ── Finding the plans (added 29 Nov 2026) ─────────────────────────────────
+   Guests used to meet the plans only after their free search, on a
+   Subscribers-only option, or in the Profile.  Now: a "Plans" link in the
+   menu, a line under the search button, and one note after a guest's first
+   results.  No pop-ups.  Guests can look at the plans without an account;
+   choosing one asks them to sign up, then brings them back to that plan. */
+const PLAN_CHOICE_KEY = 'pf_plan_choice';
+
+function isGuestUser() { return !(clerkInstance && clerkInstance.user); }
+
+function openPlansFromMenu() {
+  if (clerkInstance && isGuestUser()) { openPlanModal('new'); return; }
+  handleSubscribe();
+}
+
+function refreshPlansPrompts() {
+  let a;
+  try { a = searchAllowance(); } catch (e) { return; }
+  const paid = (typeof hasPaidAccess === 'function' && hasPaidAccess()) || a.kind === 'staff';
+  const nav = document.getElementById('navPlans');
+  if (nav) nav.style.display = paid ? 'none' : '';
+  const line = document.getElementById('searchAllowanceLine');
+  if (!line) return;
+  if (a.kind === 'staff' || session.occasionParent === 'fitcheck') { line.style.display = 'none'; return; }
+  if (a.kind === 'subscriber') {
+    line.textContent = `${a.left} of ${a.limit} searches left this month`;
+  } else if (a.left > 0) {
+    line.innerHTML = `Your first search is free — no card needed · <button type="button" class="link-btn" onclick="openPlansFromMenu()">See plans</button>`;
+  } else {
+    line.innerHTML = `You've used your free search · <button type="button" class="link-btn" onclick="openPlansFromMenu()">See plans</button>`;
+  }
+  line.style.display = '';
+}
+
+// After a free user's results: one short, honest note, above Discover more.
+function plansNoteHtml() {
+  let a;
+  try { a = searchAllowance(); } catch (e) { return ''; }
+  if (a.kind !== 'free') return '';
+  return `<div class="plans-note"><strong>Liked these?</strong> ${PLANS.standard.name} gives you ${PLANS.standard.searches} searches a month, photo body and colour analysis, and your own shopping guide, for ${PLANS.standard.price} a month.  Cancel whenever you like.  <button type="button" class="link-btn" onclick="openPlansFromMenu()">See plans</button></div>`;
+}
+
+function rememberPlanChoice(plan) {
+  try { if (plan) sessionStorage.setItem(PLAN_CHOICE_KEY, plan); } catch (e) {}
+}
+function takePlanChoice() {
+  try { const v = sessionStorage.getItem(PLAN_CHOICE_KEY); sessionStorage.removeItem(PLAN_CHOICE_KEY); return v || ''; }
+  catch (e) { return ''; }
+}
+
 function handleSubscribe() {
   if (!clerkInstance) {
     alert("Accounts aren't available right now, so we can't set up a subscription.  Please refresh the page and try again.");
@@ -6109,6 +6190,19 @@ function openPlanModal(mode) {
       codeNote.textContent = code ? 'Your code ' + code + ' will be applied at checkout.' : '';
     }
     btn.textContent = 'Continue to payment';
+    // Guests can look; choosing a plan asks them to sign up first, and the
+    // consent tick waits until they're about to pay.
+    if (isGuestUser()) {
+      consentWrap.style.display = 'none';
+      btn.textContent = 'Create an account to continue';
+      sub.textContent += '  You\'ll create a free account first, so your plan is yours on any device.';
+    }
+    // Picked a plan before signing up?  Pick it again for them.
+    const remembered = !isGuestUser() && takePlanChoice();
+    if (remembered && PLANS[remembered]) {
+      planChoice = remembered;
+      setTimeout(() => selectPlan(remembered), 0);
+    }
     updatePlanButton();
   }
 
@@ -6126,6 +6220,7 @@ function selectPlan(key) {
 function updatePlanButton() {
   if (planModalMode !== 'new') return;
   const btn = document.getElementById('planContinueBtn');
+  if (isGuestUser()) { btn.disabled = !planChoice; return; }
   btn.disabled = !(planChoice && document.getElementById('planConsent').checked);
 }
 
@@ -6139,6 +6234,12 @@ function closePlanModal() {
 function confirmPlan() {
   if (planModalMode === 'upgrade') { upgradeToPremium(); return; }
   if (planModalMode === 'downgrade') { downgradeAtRenewal(); return; }
+  if (planChoice && isGuestUser()) {
+    rememberPlanChoice(planChoice);
+    closePlanModal();
+    handleSubscribe();          // sign up first; the picker reopens after
+    return;
+  }
   if (!planChoice || !document.getElementById('planConsent').checked) return;
   startCheckout(planChoice);
 }
@@ -6382,6 +6483,7 @@ async function openBillingPortal() {
 /* The "Plan" row in the Account section of the Profile screen. Reads the
    real subscription, never the preview bypass, so it always tells the truth. */
 function renderPlanRow() {
+  try { refreshPlansPrompts(); } catch (e) {}
   const row = document.getElementById('profilePlanRow');
   const val = document.getElementById('profilePlan');
   const btn = document.getElementById('profilePlanAction');
@@ -7203,6 +7305,7 @@ async function findOutfits() {
 
     // Count this search
     await incrementSearchCount();
+    refreshPlansPrompts();
     const after = searchAllowance();
     const leftNote = after.kind === 'subscriber'
       ? `<p class="image-disclaimer">${after.left} of ${after.limit} searches left this month.</p>`
@@ -7238,6 +7341,7 @@ async function findOutfits() {
       ${shopNote}
       ${looseNote}
       <div class="product-grid" id="productGrid">${renderProducts(items)}</div>
+      ${plansNoteHtml()}
       <div id="loadMoreWrap" style="text-align:center;margin-top:2.5rem;">
         <button class="btn-load-more" onclick="loadMore()">Discover more</button>
       </div>`;
@@ -10494,7 +10598,7 @@ async function joinWaitlist() {
       <!--
       <div class="privacy-section">
         <div class="privacy-heading">Can I use my account to shop for someone else?</div>
-        <p class="editorial-p">Not by changing your profile to theirs, no — and the reason is the whole idea behind Prêt-à-Fit. Style is personal. Everything we suggest starts from one person: their shape, their colouring, their size, the way they like to dress. Swap your details for a friend's and back again, and the recommendations stop being right for either of you — your saved pieces and searches end up describing two different people. It is also why our <a href="terms.html" style="color:var(--bark);text-decoration:none;">terms</a> ask for one person per account. If you are shopping for someone else, <a href="#" onclick="openGiftScreen();return false;" style="color:var(--bark);text-decoration:none;">give the gift of a subscription</a> instead: three, six or twelve months of their own Prêt-à-Fit, with nothing that renews and no card for them to enter. They get recommendations made for them, and yours stay made for you. And your own profile can change whenever you do — if your shape, colouring or size moves on, you can re-do your assessments from your Profile at any time.</p>
+        <p class="editorial-p">Not by changing your profile to theirs, no — and the reason is the whole idea behind Prêt-à-Fit. Style is personal. Everything we suggest starts from one person: their shape, their colouring, their size, the way they like to dress. Swap your details for a friend's and back again, and the recommendations stop being right for either of you — your saved pieces and searches end up describing two different people. It is also why our <a href="terms.html" class="faq-link">terms</a> ask for one person per account. If you are shopping for someone else, <a href="#" onclick="openGiftScreen();return false;" class="faq-link">give the gift of a subscription</a> instead: three, six or twelve months of their own Prêt-à-Fit, with nothing that renews and no card for them to enter. They get recommendations made for them, and yours stay made for you. And your own profile can change whenever you do — if your shape, colouring or size moves on, you can re-do your assessments from your Profile at any time.</p>
       </div>
       -->
 
