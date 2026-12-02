@@ -706,6 +706,9 @@ select.text-input { cursor: pointer; }
   margin-bottom: 4px;
   font-weight: 400;
 }
+.product-colour {
+  font-size: 12px; color: var(--charcoal); margin-top: 2px;
+}
 .product-price {
   font-size: 13px;
   color: var(--charcoal);
@@ -5044,8 +5047,10 @@ function renderProducts(items, offset=0) {
         <div class="product-retailer">${esc(item.retailer)}</div>
         <div class="product-name">${esc(item.name)}</div>
         <div class="product-price">${esc(item.price)}</div>
+        ${item.colour ? `<div class="product-colour">Colour: ${esc(item.colour)}</div>` : ''}
+        ${item.photoColourUnsure ? `<div class="product-stock-note">The photo may show another colour — we're suggesting ${esc(item.colour || 'a different one')}</div>` : ''}
         ${isLooseMatch(item) ? `<div class="product-stock-note">A loose match — similar in some ways, not the same piece</div>` : ''}
-        ${item.stockUnconfirmed ? `<div class="product-stock-note">We couldn't confirm stock — check your size on ${esc(item.retailer || "the retailer")}'s site</div>` : ''}
+        ${item.stockUnconfirmed ? `<div class="product-stock-note">We couldn't confirm stock — check your size and colour on ${esc(item.retailer || "the retailer")}'s site</div>` : ''}
       </a>
       <button class="product-details-toggle" onclick="toggleDetails('d${idx}',this)">+ Why this works for you</button>
       ${item.url ? `<button class="shop-more-toggle" onclick="toggleShopMore(${idx}, this)">Shop more at ${esc(item.retailer || 'this shop')} →</button>
@@ -5516,7 +5521,7 @@ URL rules — follow strictly: only use a product URL that appeared directly in 
 
 Use at most 3 web searches total.
 
-[{"retailer":"Name","name":"Product name","price":"${sym}XX","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","match":"close or loose","whyItWorks":"How this matches the photo look and flatters ${profile.body || 'the user'}","sizeNote":"Size note","stylingTip":"Tip"}]`,
+[{"retailer":"Name","name":"Product name","price":"${sym}XX","colour":"Exact colour, as the shop names it","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","match":"close or loose","whyItWorks":"How this matches the photo look and flatters ${profile.body || 'the user'}","sizeNote":"Size note","stylingTip":"Tip"}]`,
     imageBase64: session.shopLookPhoto,
     imageMediaType: session.shopLookMediaType || 'image/jpeg'
   };
@@ -5565,7 +5570,7 @@ URL rules — follow strictly: only use a product URL that appeared directly in 
 
 Use at most 3 web searches total.
 
-[{"retailer":"Name","name":"Product name","price":"${sym}XX","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","whyItWorks":"How this pairs with the uploaded item and flatters ${profile.body || 'the user'}","sizeNote":"Size note","stylingTip":"Tip"}]`,
+[{"retailer":"Name","name":"Product name","price":"${sym}XX","colour":"Exact colour, as the shop names it","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","whyItWorks":"How this pairs with the uploaded item and flatters ${profile.body || 'the user'}","sizeNote":"Size note","stylingTip":"Tip"}]`,
     imageBase64: session.pairingPhoto,
     imageMediaType: session.pairingMediaType || 'image/jpeg'
   };
@@ -5612,7 +5617,7 @@ URL rules — follow strictly: only use a product URL that appeared directly in 
 
 Use at most 3 web searches total.
 
-[{"retailer":"Name","name":"Product name","price":"${sym}XX","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","whyItWorks":"How this matches the request and flatters ${profile.body}","sizeNote":"Size note","stylingTip":"Tip"}]` };
+[{"retailer":"Name","name":"Product name","price":"${sym}XX","colour":"Exact colour, as the shop names it","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","whyItWorks":"How this matches the request and flatters ${profile.body}","sizeNote":"Size note","stylingTip":"Tip"}]` };
   }
 
   return { sym, currency, prompt: `Fashion search engine. Return ONLY a JSON array of exactly ${count} items. First character must be [. No text before or after.
@@ -5631,7 +5636,7 @@ Use at most 3 web searches total. Prioritise well-known retailers with internati
 
 URL rules — follow strictly: only use a product URL that appeared directly in your web search results. Never guess, construct, shorten, or modify a URL. The URL must point to a specific product page (not a homepage, category page, or search results page). If you cannot find a real, specific product-page URL for an item, do not include that item at all — search for a different one instead.
 
-[{"retailer":"Name","name":"Product name","price":"${sym}XX","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","whyItWorks":"Why flatters ${profile.body}","sizeNote":"Size note","stylingTip":"Tip"}]` };
+[{"retailer":"Name","name":"Product name","price":"${sym}XX","colour":"Exact colour, as the shop names it","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","whyItWorks":"Why flatters ${profile.body}","sizeNote":"Size note","stylingTip":"Tip"}]` };
 }
 
 /* "Shop more at [retailer]": more pieces from the shop of one result, either
@@ -5677,7 +5682,7 @@ For whyItWorks, say why it ${sh.kind === 'pairs' ? 'goes with the piece they lik
 
 URL rules — follow strictly: only use a product URL that appeared directly in your web search results. Never guess, construct, shorten, or modify a URL. The URL must point to a specific product page (not a homepage, category page, or search results page). If you cannot find a real, specific product-page URL for an item, do not include that item at all.
 
-[{"retailer":"${sh.name}","name":"Product name","price":"${sym}XX","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","whyItWorks":"Why","sizeNote":"Size note","stylingTip":"Tip"}]` };
+[{"retailer":"${sh.name}","name":"Product name","price":"${sym}XX","colour":"Exact colour, as the shop names it","url":"https://specific-product-page","imageUrl":"https://cdn-image.jpg","whyItWorks":"Why","sizeNote":"Size note","stylingTip":"Tip"}]` };
 }
 
 function toggleShopMore(idx, btn) {
@@ -7205,6 +7210,8 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
             validateUrls: true,
             urls: currentBatch.map(i => i.url),
             names: currentBatch.map(i => i.name || ''),
+            // the colour we're recommending: for that colour's photo and stock
+            colours: currentBatch.map(i => i.colour || ''),
             // so the server's second opinion can spot a men's piece in a
             // women's search, and the reverse (28 Nov 2026)
             gender: profile.gender || ''
@@ -7235,6 +7242,8 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
         if (r.stock === 'unknown') item.stockUnconfirmed = true;
         // The shop blocked both checks: kept, but shown after checked pieces.
         if (r.checked === false) item.unchecked = true;
+        if (r.cleanUrl) item.url = r.cleanUrl;                 // junk trimmed off the link
+        if (r.photoColourUnsure) item.photoColourUnsure = true;
         // The real photo from the product page (29 Nov 2026).  The AI's own
         // "imageUrl" is a guess — search results carry no image addresses —
         // and never loaded in testing; a guess could even show a different

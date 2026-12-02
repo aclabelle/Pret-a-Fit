@@ -316,22 +316,25 @@ export function expectedDepartment(gender) {
   return g === 'women' ? 'women' : g === 'men' ? 'men' : '';
 }
 
-export function secondOpinionPrompt(url, name, dept) {
+export function secondOpinionPrompt(url, name, dept, colour) {
+  const c = String(colour || '').replace(/"/g, "'").slice(0, 40);
   return `Open this product link with web_fetch (follow a redirect if it gives one), then check it.
 
 Link: ${url}
 Product we expect: "${String(name).replace(/"/g, "'").slice(0, 200)}"
+${c ? `Colour we expect: ${c}` : 'Colour: any'}
 ${dept ? `Department we expect: ${dept}'s` : 'Department: any'}
 
 Reply with ONLY this JSON, nothing else:
-{"opened": true or false, "productPage": true or false, "sameProduct": true or false, "buyable": "yes" or "no" or "unknown", "department": "women" or "men" or "unisex" or "kids" or "unknown", "image": "address of the main product photo, or empty"}
+{"opened": true or false, "productPage": true or false, "sameProduct": true or false, "buyable": "yes" or "no" or "unknown", "department": "women" or "men" or "unisex" or "kids" or "unknown", "image": "address of the product photo, or empty", "imageColour": "the colour shown in that photo, or unknown"}
 
 - opened: false if the page could not be fetched, or it is a bot check, "access denied", "browser not supported" or other page with no real product details on it.
 - productPage: true only for a page about one specific product — not a listing of many products, a search page, a category page or a home page.
 - sameProduct: true if the page is about the product we expect (small wording differences are fine; a different item is not).
-- buyable: "no" if the page says sold out, out of stock, no longer available, or every size is unavailable; "yes" if it shows the item can be bought now (a price with an add-to-bag button, or sizes to choose); "unknown" if it doesn't say.
+- buyable: about the colour we expect, if one is given.  "no" if the page says sold out, out of stock, no longer available, or every size is unavailable — or if the colour we expect is shown as sold out or unavailable, even when other colours can be bought; "yes" if it shows that colour can be bought now (a price with an add-to-bag button, or sizes to choose); "unknown" if it doesn't say.
 - department: from the page's breadcrumb, category, sizing or wording.
-- image: the full web address of the main photo of this product, copied exactly from the page you fetched (not a logo or icon).  If the page doesn't show one, use "".  Never make one up.`;
+- image: the full web address of a photo of this product, copied exactly from the page you fetched (not a logo, icon or small swatch).  Prefer a photo in the colour we expect, if the page has one.  If the page doesn't show one, use "".  Never make one up.
+- imageColour: the colour of the product in that photo, if the page makes it clear (for example the address or its caption names the colour); otherwise "unknown".`;
 }
 
 // What the second opinion means for the link.  Returns null to leave the
@@ -347,6 +350,7 @@ export function judgeOpinion(op, dept) {
   }
   if (op.productPage === true && op.sameProduct === true) {
     return { alive: true, stock: op.buyable === 'yes' ? 'in' : 'unknown', image: typeof op.image === 'string' ? op.image : '',
+             imageColour: typeof op.imageColour === 'string' ? op.imageColour : '',
              reason: 'second opinion: confirmed' + (op.buyable === 'yes' ? ' in stock' : '') };
   }
   return null;
@@ -358,7 +362,7 @@ function parseOpinion(text) {
   try { return JSON.parse(m[0]); } catch { return null; }
 }
 
-async function secondOpinion(url, name, gender) {
+async function secondOpinion(url, name, gender, colour) {
   const dept = expectedDepartment(gender);
   let host = '';
   try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return { verdict: null, cost: 0, note: 'bad url' }; }
@@ -368,7 +372,7 @@ async function secondOpinion(url, name, gender) {
     // max_uses 2: a page that redirects needs a second fetch (one check
     // ended "max_uses_exceeded" on 29 Nov 2026).
     tools: [{ type: 'web_fetch_20250910', name: 'web_fetch', max_uses: 2, max_content_tokens: 8000, allowed_domains: [host] }],
-    messages: [{ role: 'user', content: secondOpinionPrompt(url, name, dept) }]
+    messages: [{ role: 'user', content: secondOpinionPrompt(url, name, dept, colour) }]
   };
   const think = thinkingFor(VERIFY_MODEL);
   if (think) body.thinking = think;
@@ -691,7 +695,121 @@ async function readCapped(response, maxBytes) {
 
 /* Full check for a link that came with a product name. Returns
    { url, alive, reason } — reason is only for the logs. */
-async function checkProductPage(url, name) {
+/* ── Colour (added 30 Nov 2026) ──────────────────────────────────────────────
+   We recommend a colour because it suits the person's palette, so the colour
+   matters: a J.Crew sweater linked in black was sold out in black (navy and
+   green still on sale), and the card's photo showed navy.  Each result now
+   names its colour; these helpers find that colour's photo on the page and
+   notice when that colour, rather than the whole product, is sold out. */
+const COLOUR_PARAM = /colou?r|swatch/i;
+const GENERIC_COLOURS = new Set(['', 'multi', 'multicolor', 'multicolour', 'default', 'one', 'n/a', 'na', 'none']);
+
+export function colourHints(url, colour) {
+  const codes = new Set(), names = new Set();
+  const addName = v => {
+    const n = String(v || '').toLowerCase().replace(/[+_]/g, ' ').replace(/[^a-z0-9 \-]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (n && !GENERIC_COLOURS.has(n) && n.length <= 40) names.add(n);
+  };
+  try {
+    const u = new URL(url);
+    for (const [k, v] of u.searchParams) {
+      // colour settings only — not the product's own code that some shops put
+      // in a colour-named setting (J.Crew's "colorProductCode=CR238")
+      if (!COLOUR_PARAM.test(k) || /product|style|sku|item/i.test(k) || !v) continue;
+      if (/\d/.test(v) && /^[a-z0-9]{3,14}$/i.test(v)) codes.add(v.toLowerCase());
+      else addName(v);
+    }
+  } catch {}
+  addName(colour);
+  return { codes: [...codes], names: [...names] };
+}
+
+function nameRegex(name) {
+  const words = name.split(/[\s-]+/).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return new RegExp('(^|[^a-z])' + words.join('[-_ ]?(?:%20)?') + '([^a-z]|$)', 'i');
+}
+
+// Does the colour we're after sound like the one described?  ("light cream"
+// and "cream" match; "black" and "navy" don't.)
+export function sameColour(a, b) {
+  const x = String(a || '').toLowerCase().trim(), y = String(b || '').toLowerCase().trim();
+  if (!x || !y) return true;
+  if (x.includes(y) || y.includes(x)) return true;
+  const wx = new Set(x.split(/[\s\/-]+/)), wy = y.split(/[\s\/-]+/);
+  return wy.some(w => w.length > 2 && wx.has(w));
+}
+
+// The page's photo of that colour, if it has one: an image address that
+// carries the colour's code (e.g. CR238_BK0001) or its name, and isn't a
+// little swatch, thumbnail or logo.
+export function findColourImage(html, pageUrl, hints) {
+  if (!hints || (!hints.codes.length && !hints.names.length)) return '';
+  const text = String(html).replace(/\\\//g, '/').replace(/&amp;/g, '&');
+  const re = /(?:https?:)?\/\/[^\s"'<>\\)]+?(?:\.(?:jpe?g|png|webp)(?:\?[^\s"'<>\\)]*)?|\/s7-img-facade\/[^\s"'<>\\)]+|\/is\/image\/[^\s"'<>\\)]+)/gi;
+  const found = [];
+  let m;
+  while ((m = re.exec(text)) && found.length < 600) {
+    const u = m[0];
+    if (/(_sw\b|_sw\?|\$pdp_sw|swatch|thumb|icon|logo|sprite|favicon)/i.test(u)) continue;
+    found.push(u);
+  }
+  for (const c of hints.codes) {
+    const hit = found.find(u => u.toLowerCase().includes(c));
+    if (hit) return cleanImageUrl(hit, pageUrl);
+  }
+  for (const n of hints.names) {
+    const r = nameRegex(n);
+    const hit = found.find(u => r.test(decodeURIComponent(u.replace(/%(?![0-9a-f]{2})/gi, '%25'))));
+    if (hit) return cleanImageUrl(hit, pageUrl);
+  }
+  return '';
+}
+
+// Is the colour we're after marked unavailable on the page?  Looks at the
+// colour's own swatch or option: a tag naming the colour (by code or name)
+// that's about colour or swatches and says unavailable / sold out / disabled.
+const UNAVAILABLE_MARK = /(unavailable|sold[-_ ]?out|out[-_ ]?of[-_ ]?stock|is-disabled|\bdisabled\b|\boos\b|not-available|notavailable)/i;
+export function colourSoldOut(html, hints) {
+  if (!hints || (!hints.codes.length && !hints.names.length)) return false;
+  const text = String(html);
+  const lower = text.toLowerCase();
+  const tagAround = i => {
+    const a = lower.lastIndexOf('<', i), b = lower.indexOf('>', i);
+    return a >= 0 && b > i && b - a < 1500 ? lower.slice(a, b + 1) : '';
+  };
+  const probes = [...hints.codes, ...hints.names];
+  for (const p of probes) {
+    let i = 0, n = 0;
+    while ((i = lower.indexOf(p, i)) !== -1 && n < 80) {
+      const tag = tagAround(i);
+      if (tag && /(swatch|colou?r)/.test(tag) && UNAVAILABLE_MARK.test(tag)) return true;
+      i += p.length; n++;
+    }
+  }
+  return false;
+}
+
+function hasSeveralColours(html) {
+  return ((String(html).match(/(data-colou?r|colou?r[-_]?swatch|swatch)/gi) || []).length) >= 2;
+}
+
+/* Links from web search sometimes carry junk: tracking tags, or another whole
+   address stuffed into a parameter (a Revolve link on 30 Nov 2026 was too
+   long for the second opinion to open).  Those parts are dropped; everything
+   else — including colour and size choices — is kept. */
+const JUNK_PARAMS = /^(utm_.*|gclid|fbclid|msclkid|srsltid|mc_cid|mc_eid|_ga|_gl|sectionurl|srctype|ref|ref_|cm_mmc|cm_sp|epik|igshid)$/i;
+export function cleanProductUrl(url) {
+  try {
+    const u = new URL(url);
+    for (const k of [...u.searchParams.keys()]) {
+      const v = u.searchParams.get(k) || '';
+      if (JUNK_PARAMS.test(k) || v.length > 120 || /https?:|%3a%2f%2f/i.test(v)) u.searchParams.delete(k);
+    }
+    return u.toString();
+  } catch { return url; }
+}
+
+async function checkProductPage(url, name, colour) {
   if (!isCheckableUrl(url)) return { url, alive: false, reason: 'bad url' };
   let r;
   try {
@@ -734,13 +852,22 @@ async function checkProductPage(url, name) {
   if (facts.isSoldOut) {
     return { url, alive: false, reason: 'sold out in every size' };
   }
+  const hints = colourHints(r.url || url, colour);
+  if (colourSoldOut(html, hints)) {
+    return { url, alive: false, reason: 'sold out in ' + (colour || hints.codes[0] || 'that colour') };
+  }
   // A listing: the address has no product ID, and the page either describes
   // a list of products or doesn't describe a single one. (Product pages with
   // "you may also like" lists still pass — their addresses carry an ID.)
   if (looksLikeCategoryUrl(r.url || url) && (facts.isListing || !facts.isProduct)) {
     return { url, alive: false, reason: 'listing page, not a product' };
   }
-  return { url, alive: true, reason: 'ok', stock: facts.stock, image: cleanImageUrl(facts.image, r.url || url) };
+  // The photo of the colour we're recommending, else the page's main photo —
+  // flagged when the page has several colours and we couldn't tell which.
+  const colourImage = findColourImage(html, r.url || url, hints);
+  const photoColourUnsure = !colourImage && (hints.codes.length + hints.names.length) > 0 && hasSeveralColours(html);
+  return { url, alive: true, reason: 'ok', stock: facts.stock,
+           image: colourImage || cleanImageUrl(facts.image, r.url || url), photoColourUnsure };
 }
 
 // Reads a slice of the page as lowercase text. If all we have is a HEAD
@@ -791,17 +918,22 @@ export default async function handler(req, res) {
     const names = Array.isArray(req.body.names) ? req.body.names : null;
     // Cap the batch so this can't be turned into a bulk scanning tool.
     const urls = submitted.slice(0, MAX_URLS_PER_CHECK);
+    const colours = Array.isArray(req.body.colours) ? req.body.colours.map(c => String(c || '').slice(0, 40)) : [];
+    // Check (and offer back) the link without junk; replies still use the
+    // address the app sent, so it can match them up.
+    const cleaned = urls.map(u => cleanProductUrl(String(u || '')));
     // With product names (the current frontend), read each page and check
     // it's really that product. Without them (an older cached frontend),
     // fall back to the original "does it load?" check.
     const results = await Promise.all(urls.map((u, i) =>
-      names && typeof names[i] === 'string' && names[i] ? checkProductPage(u, names[i]) : checkUrl(u)));
+      names && typeof names[i] === 'string' && names[i] ? checkProductPage(cleaned[i], names[i], colours[i]) : checkUrl(u)));
+    results.forEach((x, i) => { x.sentUrl = urls[i]; if (cleaned[i] !== urls[i]) x.cleanUrl = cleaned[i]; });
     // Second opinion on the ones the shop wouldn't show us (see VERIFY_ON).
     let secondLine = '';
     if (VERIFY_ON && names && process.env.ANTHROPIC_API_KEY) {
       const toAsk = results.map((x, i) => ({ x, i })).filter(o => o.x.blocked).slice(0, MAX_VERIFY_PER_CHECK);
       if (toAsk.length) {
-        const opinions = await Promise.all(toAsk.map(o => secondOpinion(o.x.url, names[o.i], req.body.gender)));
+        const opinions = await Promise.all(toAsk.map(o => secondOpinion(o.x.url, names[o.i], req.body.gender, colours[o.i])));
         let confirmed = 0, removed = 0, unopened = 0, cost = 0;
         const notes = [];
         opinions.forEach((op, k) => {
@@ -814,7 +946,12 @@ export default async function handler(req, res) {
           if (op.verdict.alive) {
             x.stock = op.verdict.stock; confirmed++;
             const img = cleanImageUrl(op.verdict.image, x.url);
-            if (img) x.image = img;
+            if (img) {
+              x.image = img;
+              const want = colours[toAsk[k].i];
+              const shown = String(op.verdict.imageColour || '').toLowerCase();
+              x.photoColourUnsure = !!(want && shown && shown !== 'unknown' && !sameColour(want, shown));
+            }
           } else removed++;
         });
         secondLine = ' secondOpinion: asked=' + toAsk.length + ' confirmed=' + confirmed + ' removed=' + removed +
@@ -850,8 +987,10 @@ export default async function handler(req, res) {
     if (names) console.log('[IMAGES] found=' + withImage.length + ' of ' + results.filter(x => x.alive).length + ' kept' +
       (withImage.length ? ' | ' + withImage.map(x => x.image.slice(0, 160)).join(' | ') : ''));
     return res.status(200).json({ results: results.map(x => names
-      ? Object.assign({ url: x.url, alive: x.alive, stock: stockOf(x), checked: !x.blocked },
-                      x.image ? { image: x.image } : {})
+      ? Object.assign({ url: x.sentUrl || x.url, alive: x.alive, stock: stockOf(x), checked: !x.blocked },
+                      x.image ? { image: x.image } : {},
+                      x.photoColourUnsure ? { photoColourUnsure: true } : {},
+                      x.cleanUrl ? { cleanUrl: x.cleanUrl } : {})
       : { url: x.url, alive: x.alive }) });
   }
 
@@ -927,6 +1066,8 @@ ${shop ? `- ONE SHOP ONLY: the user has asked for products from ${shop.name}${sh
 - Only choose products whose product-page link appears in your results. If a search brings back only articles or category pages, run a more specific search; do not work out what the product link "would be".
 - If you run out of searches before you have the number of items asked for, return fewer items. A shorter list of real products is always better: any made-up link is thrown away anyway.
 - STOCK (added 28 Nov 2026): read each product's search result before choosing it.  If it says "sold out", "out of stock", "no longer available", "this item is unavailable" or similar, or shows no price, leave that product out.  Prefer results that show a current price and sizes to choose from.  Pre-owned and vintage one-offs sell fast, so only use one if nothing new matches.
+- COLOUR (added 30 Nov 2026): every item must include "colour": the exact colour you are recommending, as the shop names it (for example "Black", "Ivory", "Light Cream").  Choose a colour that suits the person's palette, and where the shop has a separate link or option for each colour, use the link for that colour.  If the search result shows that colour as sold out or unavailable, choose another suitable colour or leave the item out.
+- REGION (added 30 Nov 2026): use each shop's site for the country the person ships to, or its main international site.  Don't use a link to another country's version of the shop (for example "/ca/", "/au/", "/ae/" or "en-bh" in the address) unless that is where they ship.
 - DEPARTMENT (added 28 Nov 2026): every item must come from the department for the gender given in the request (women's or men's).  Check the result's text, breadcrumb and link (for example "/men/", "mens", "Men's", "/women/") and leave out anything from the other department.  Unisex items are fine, and if the gender is non-binary any department is fine.  Never include a men's item in a women's search, or a women's item in a men's search.
 
 LINKS — this is critical:
