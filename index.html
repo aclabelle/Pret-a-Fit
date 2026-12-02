@@ -1815,6 +1815,8 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   color: var(--charcoal);
   letter-spacing: 0.03em;
 }
+.past-search-found { font-size: 12px; color: var(--bark); margin-top: 4px; }
+.past-search-note { font-size: 11.5px; font-style: italic; color: var(--bark); margin-top: 6px; }
 .past-search-actions {
   display: flex;
   gap: 10px;
@@ -3787,7 +3789,13 @@ function renderProfileDueRow() {
    haven't set a month.  It asks nothing on its own, offers "Not now", and once
    dismissed stays away for the rest of the visit.  "Baby shower" is
    deliberately not a trigger — most people at one are guests. */
-const PREGNANCY_WORDS = /\b(maternity|pregnan\w*|bump|breast-?feeding|post-?partum|nursing[- ](bra|bras|top|tops|dress|dresses|friendly))\b/i;
+/* Changed 2 Dec 2026 (owner's decision): only pregnancy words bring up the
+   pointer.  Postpartum, breastfeeding and nursing words no longer do — that
+   person has usually had the baby, so asking for a due month doesn't fit;
+   their own words already steer the search.  "Maternity" still counts, so
+   someone pregnant shopping ahead ("maternity and postpartum leggings") still
+   sees it. */
+const PREGNANCY_WORDS = /\b(maternity|pregnan\w*|bump)\b/i;
 let dueNudgeDismissed = false;
 
 function dueMonthNudgeCheck() {
@@ -9113,18 +9121,35 @@ async function loadWishlistFromClerk() {
   }
 }
 
+/* Saved pieces, saved searches and the profile all live on the account, and
+   the account only has room for about 8KB of them in all (Clerk's limit).
+   Past that, saving used to fail without a word.  Since 2 Dec 2026:
+   • saved pieces keep only what the Saved page and the price emails use;
+   • if space is short, the oldest saved searches make way;
+   • if it's still too full, nothing is saved and the caller says so. */
+const ACCOUNT_SPACE = 7000;   // bytes; leaves room for the plan details Clerk also keeps
+const compactSaved = it => {
+  const o = {};
+  ['retailer', 'name', 'colour', 'price', 'url', 'imageUrl', 'savedAt'].forEach(k => { if (it && it[k]) o[k] = it[k]; });
+  return o;
+};
+const bytesOf = o => new Blob([JSON.stringify(o)]).size;
+
 async function saveWishlistToClerk() {
-  if (!clerkInstance || !clerkInstance.user) return;
+  if (!clerkInstance || !clerkInstance.user) return 'error';
+  wishlistItems = wishlistItems.map(compactSaved);
+  let searches = [...wishlistSearches];
+  const build = () => ({ ...clerkInstance.user.unsafeMetadata, wishlistItems, wishlistSearches: searches });
+  let meta = build();
+  while (bytesOf(meta) > ACCOUNT_SPACE && searches.length) { searches.shift(); meta = build(); }
+  if (bytesOf(meta) > ACCOUNT_SPACE) return 'full';
+  wishlistSearches = searches;
   try {
-    await clerkInstance.user.update({
-      unsafeMetadata: {
-        ...clerkInstance.user.unsafeMetadata,
-        wishlistItems,
-        wishlistSearches
-      }
-    });
+    await clerkInstance.user.update({ unsafeMetadata: meta });
+    return 'ok';
   } catch(e) {
     console.warn('Could not save wishlist:', e);
+    return 'error';
   }
 }
 
@@ -9174,10 +9199,13 @@ function renderWishlistSearches() {
   const sorted = [...wishlistSearches].reverse();
   list.innerHTML = sorted.map((s, i) => {
     const realIdx = wishlistSearches.length - 1 - i;
+    const d = describeSavedSearch(s);
     return '<div class="past-search-card">' +
-      '<div class="past-search-meta">' + formatSavedDate(s.savedAt) + '</div>' +
-      '<div class="past-search-occasion">' + (s.occasion || 'Search') + '</div>' +
-      '<div class="past-search-detail">' + (s.detail || '') + '</div>' +
+      '<div class="past-search-meta">' + esc([formatSavedDate(s.savedAt), d.kindLabel].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="past-search-occasion">' + esc(d.title) + '</div>' +
+      (d.detail ? '<div class="past-search-detail">' + esc(d.detail) + '</div>' : '') +
+      (s.found ? '<div class="past-search-found">' + esc(s.found) + '</div>' : '') +
+      (d.needsPhoto ? '<div class="past-search-note">You\'ll need to add the photo again — we don\'t keep photos.</div>' : '') +
       '<div class="past-search-actions">' +
         '<button class="btn-search-again" onclick="rerunSearch(' + realIdx + ')">Search again</button>' +
         '<button class="btn-delete-search" onclick="deleteSearch(' + realIdx + ')">Remove</button>' +
@@ -9214,7 +9242,15 @@ function toggleWishlistItem(idx) {
     wishlistItems.unshift({ ...item, savedAt: new Date().toISOString() });
     if (btn) { btn.textContent = '♥'; btn.classList.add('saved'); btn.title = 'Saved'; }
   }
-  saveWishlistToClerk();
+  saveWishlistToClerk().then(r => {
+    if (r !== 'full') return;
+    // Out of room: take the new piece back off and say why.
+    const i = wishlistItems.findIndex(w => w.url === item.url);
+    if (i > -1 && existingIdx === -1) wishlistItems.splice(i, 1);
+    if (btn) { btn.textContent = '♡'; btn.classList.remove('saved'); btn.title = 'Save to wishlist'; }
+    showToast('Your Saved list is full — remove a piece or two there to save more.', 5000);
+    syncWatchList();
+  });
   syncWatchList();
 }
 
@@ -9225,44 +9261,90 @@ function removeWishlistItem(idx) {
   renderWishlistItems();
 }
 
-// ── Auto-save searches ──
+// ── Saved searches ──
+/* Changed 2 Dec 2026: a saved search used to show only its occasion word
+   ("Specific") and a line of budget and size, so an item search or a Look
+   search told you nothing.  Now each card says what was searched — the
+   item described, the occasion and sub-occasion, what "We see" said about a
+   photo, the kind of piece for a pairing — plus budget, weather, one-shop,
+   things avoided, and which shops the results came from.  Everything shown
+   is worked out from `params` when the card is drawn, so searches saved
+   before this change show as much as they kept (minus the profile size,
+   which was the same on every card).  Photos are never kept. */
+const SEARCH_KIND_LABELS = { occasion: 'Occasion', item: 'Item', look: 'Look', pairing: 'Perfect pairing' };
+function searchKindOf(occasionParent) {
+  return occasionParent === 'specific' ? 'item' : occasionParent === 'shoplook' ? 'look'
+       : occasionParent === 'pairing' ? 'pairing' : 'occasion';
+}
+const clip = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t; };
+const firstUpper = t => t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+
+function describeSavedSearch(s) {
+  const p = s.params || {};
+  const kind = p.kind || searchKindOf(p.occasionParent);
+  let title;
+  if (kind === 'item') {
+    title = p.specificItem ? firstUpper(clip(p.specificItem, 140)) : 'Something specific';
+  } else if (kind === 'look') {
+    title = p.lookDescription ? firstUpper(clip(p.lookDescription, 140)) : 'A look from your photo';
+  } else if (kind === 'pairing') {
+    const plural = { Top: 'Tops', Bottom: 'Bottoms', Outerwear: 'Outerwear', Shoes: 'Shoes', Bag: 'Bags', Belt: 'Belts', Accessories: 'Accessories' };
+    title = (plural[p.pairingCategory] || 'Pieces') + ' to wear with your piece';
+  } else {
+    const occ = occasions.find(o => o.id === p.occasionParent);
+    const parent = occ ? occ.name : firstUpper(p.occasionParent || 'Search');
+    title = p.occasionParent === 'browse' ? 'Just browsing — surprise me'
+          : (p.occasionChild ? parent + ' — ' + p.occasionChild : parent);
+  }
+  const sym = CURRENCY_SYMBOLS[p.currency] || (p.currency ? p.currency + ' ' : '');
+  const budget = p.priceMin && p.priceMax ? sym + p.priceMin + '–' + sym + p.priceMax + ' ' + (p.currency || '')
+               : p.priceMax ? 'Up to ' + sym + p.priceMax + ' ' + (p.currency || '') : '';
+  const weather = p.climate === 'warm climate' ? 'Warm weather' : p.climate === 'cool climate' ? 'Cool weather' : '';
+  const avoid = (p.exclusions || []).length ? 'Avoiding ' + clip(p.exclusions.join(', '), 60) : '';
+  const detail = [budget.trim(), weather, p.oneShop ? 'Only ' + clip(p.oneShop, 40) : '',
+                  p.localOnly ? 'Local shops only' : '', avoid].filter(Boolean).join(' · ');
+  return { kind, kindLabel: SEARCH_KIND_LABELS[kind], title, detail, needsPhoto: kind === 'look' || kind === 'pairing' };
+}
+
+// "4 found · COS, Arket, Toteme and 1 more" — which shops the results came from.
+function foundLine(items) {
+  const shops = [];
+  (items || []).forEach(it => { const r = (it && it.retailer || '').trim(); if (r && !shops.includes(r)) shops.push(r); });
+  if (!items || !items.length) return '';
+  const named = shops.slice(0, 3).join(', ') + (shops.length > 3 ? ' and ' + (shops.length - 3) + ' more' : '');
+  return items.length + ' found' + (named ? ' · ' + named : '');
+}
+
 async function saveSearchToWishlist(items) {
   if (!clerkInstance || !clerkInstance.user) return;
-  const currency = document.getElementById('currency').value;
-  const priceMin = document.getElementById('priceMin').value;
-  const priceMax = document.getElementById('priceMax').value;
-  const syms = CURRENCY_SYMBOLS;
-  const sym = syms[currency] || currency;
-  const occasion = session.occasionChild || session.occasionParent || 'Search';
-  const detail = [
-    session.climate && session.climate !== 'any climate' ? session.climate : '',
-    priceMin && priceMax ? sym + priceMin + '–' + sym + priceMax + ' ' + currency : '',
-    profile.size ? profile.size + ' ' + profile.sizeSystem : '',
-    (document.getElementById('oneShopInput') || {}).value ? 'only ' + document.getElementById('oneShopInput').value.trim() : ''
-  ].filter(Boolean).join(' · ');
-
+  const kind = searchKindOf(session.occasionParent);
+  const shopBox = document.getElementById('oneShopInput');
+  const seeBox = document.getElementById('shopLookSee');
   const search = {
     id: Date.now(),
     savedAt: new Date().toISOString(),
-    occasion: occasion.charAt(0).toUpperCase() + occasion.slice(1),
-    detail,
+    found: clip(foundLine(items), 90),
     params: {
+      kind,
       occasionParent: session.occasionParent,
-      occasionChild: session.occasionChild,
+      // The long "surprise me — show a curated…" instruction isn't worth keeping.
+      occasionChild: session.occasionParent === 'browse' ? '' : session.occasionChild,
       climate: session.climate,
-      currency,
-      priceMin,
-      priceMax,
+      currency: document.getElementById('currency').value,
+      priceMin: document.getElementById('priceMin').value,
+      priceMax: document.getElementById('priceMax').value,
       exclusions: [...session.exclusions],
       localOnly: session.localOnly,
-      oneShop: (document.getElementById('oneShopInput') || {}).value || ''
+      oneShop: shopBox ? shopBox.value.trim() : '',
+      specificItem: kind === 'item' ? clip(session.specificItem, 300) : '',
+      lookDescription: kind === 'look' ? clip((seeBox && seeBox.value) || session.shopLookDescription, 300) : '',
+      pairingCategory: kind === 'pairing' ? session.pairingCategory || '' : ''
     }
   };
-
-  // Keep last 20 searches max
+  // Keep the last 20 (fewer if space runs short — see saveWishlistToClerk).
   wishlistSearches.push(search);
   if (wishlistSearches.length > 20) wishlistSearches = wishlistSearches.slice(-20);
-  await saveWishlistToClerk();
+  return saveWishlistToClerk();
 }
 
 async function saveThisSearch() {
@@ -9273,7 +9355,14 @@ async function saveThisSearch() {
   const btn = document.getElementById('saveSearchBtn');
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   try {
-    await saveSearchToWishlist(allItems);
+    const r = await saveSearchToWishlist(allItems);
+    if (r === 'full') {
+      wishlistSearches.pop();
+      if (btn) { btn.disabled = false; btn.textContent = 'Save this search'; }
+      showToast('No room to save this search — remove some saved pieces or searches first.', 5000);
+      return;
+    }
+    if (r === 'error') throw new Error('not saved');
     if (btn) { btn.textContent = 'Search saved ✓'; }
   } catch (e) {
     if (btn) { btn.disabled = false; btn.textContent = 'Save this search'; }
@@ -9281,48 +9370,51 @@ async function saveThisSearch() {
 }
 
 // ── Re-run a past search ──
+// Sets the search form back up as it was; nothing runs (or counts) until
+// they press the button.  Fixed 2 Dec 2026: the item description wasn't
+// restored, and an occasion's sub-choice was shown but not actually used.
 function rerunSearch(idx) {
   const s = wishlistSearches[idx];
   if (!s || !s.params) return;
-  // Restore session params
   const p = s.params;
-  session.occasionParent = p.occasionParent || '';
-  session.occasionChild = p.occasionChild || '';
-  session.climate = p.climate || '';
-  session.exclusions = p.exclusions || [];
-  session.localOnly = !!p.localOnly;
-  // Restore UI
+  const kind = p.kind || searchKindOf(p.occasionParent);
+  const tileId = kind === 'look' ? 'look' : kind;   // tier-0 tile ids: occasion, item, look, pairing
   goTo('screen-app');
-  // Let the DOM settle then restore selections
   setTimeout(() => {
-    // Occasion
-    if (p.occasionParent) {
-      const parentBtn = document.querySelector('.occasion-parent[data-id="' + p.occasionParent + '"]');
-      if (parentBtn) selectOccasionParent(p.occasionParent);
+    const tile = document.querySelector('#occasionTier0 .occasion-parent[data-id="' + tileId + '"]');
+    if (tile) selectTier0(tileId, tile);   // resets the form for that kind
+    if (kind === 'occasion' && p.occasionParent && document.querySelector('#occasionParents .occasion-sub[data-id="' + p.occasionParent + '"]')) {
+      selectOccasionParent(p.occasionParent);
       if (p.occasionChild) {
-        setTimeout(() => {
-          const childBtn = document.querySelector('#occasionChildren .chip[data-value="' + p.occasionChild + '"]');
-          if (childBtn) { childBtn.classList.add('selected'); }
-        }, 50);
+        const childBtn = [...document.querySelectorAll('#occasionChildren .chip')].find(b => b.dataset.value === p.occasionChild);
+        if (childBtn) selectOccasionChild(childBtn);
       }
     }
-    // Climate
-    if (p.climate) {
-      document.querySelectorAll('.climate-chip').forEach(c => {
-        c.classList.toggle('selected', c.dataset.value === p.climate);
-      });
+    if (kind === 'item' && p.specificItem) {
+      const box = document.getElementById('specificItemInput');
+      if (box) box.value = p.specificItem;
+      session.specificItem = p.specificItem;
     }
+    if (kind === 'pairing' && p.pairingCategory) {
+      const catBtn = [...document.querySelectorAll('#pairingCatRow .chip')].find(b => b.dataset.value === p.pairingCategory);
+      if (catBtn) selectPairingCategory(p.pairingCategory, catBtn);
+    }
+    // Weather
+    session.climate = p.climate || '';
+    document.querySelectorAll('.climate-chip').forEach(c => c.classList.toggle('selected', !!p.climate && c.dataset.value === p.climate));
     // Budget
     if (p.currency) document.getElementById('currency').value = p.currency;
-    if (p.priceMin) document.getElementById('priceMin').value = p.priceMin;
-    if (p.priceMax) document.getElementById('priceMax').value = p.priceMax;
+    document.getElementById('priceMin').value = p.priceMin || '';
+    document.getElementById('priceMax').value = p.priceMax || '';
     const shopBox = document.getElementById('oneShopInput');
     if (shopBox) { shopBox.value = p.oneShop || ''; renderOneShopChips(); }
-    // Exclusions
+    // Things to avoid, local shops
+    session.exclusions = [...(p.exclusions || [])];
     renderExclusions();
-    // Local toggle
+    session.localOnly = !!p.localOnly;
     const toggle = document.getElementById('localToggle');
-    if (toggle) toggle.classList.toggle('on', !!p.localOnly);
+    if (toggle) toggle.classList.toggle('on', session.localOnly);
+    if (kind === 'look' || kind === 'pairing') showToast('Add the photo again, then search.', 4500);
   }, 350);
 }
 
