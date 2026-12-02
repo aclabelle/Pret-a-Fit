@@ -2022,6 +2022,14 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   margin-bottom: 1.25rem;
   font-weight: 400;
 }
+.memory-heading { font-size:11px; letter-spacing:0.12em; text-transform:uppercase; color:var(--dust); margin:1rem 0 0.4rem; }
+.memory-list { list-style:none; margin:0; padding:0; }
+.memory-list li { display:flex; justify-content:space-between; align-items:center; gap:0.75rem; padding:0.5rem 0; border-bottom:0.5px solid var(--linen, #EDE6D6); font-size:14px; line-height:1.5; }
+.memory-list a { color:inherit; }
+.memory-meta { color:var(--dust); font-size:12px; }
+.memory-x { background:none; border:none; color:var(--dust); font-size:14px; cursor:pointer; padding:0.25rem 0.5rem; flex-shrink:0; }
+.memory-x:hover { color:var(--charcoal); }
+.memory-empty { font-size:13px; color:var(--dust); margin:0.25rem 0; }
 .profile-edit-actions {
   display: flex;
   justify-content: space-between;
@@ -4562,6 +4570,7 @@ async function saveProfileToClerk() {
 
 async function loadProfileFromClerk() {
   if (!clerkInstance || !clerkInstance.user) return false;
+  loadMemberExtras();
   try {
     const saved = clerkInstance.user.unsafeMetadata?.pretafit_profile;
     if (!saved || !saved.gender) return false;
@@ -4854,6 +4863,8 @@ function clearPersonalState() {
   allItems = [];
   wishlistItems = [];
   wishlistSearches = [];
+  styleMemory = { likes: [], dislikes: [], ready: false };
+  watchEmailsOn = true; watchReady = false; memberLoadedFor = '';
   shoppingGuide = null;
   guideLoading = false;
 
@@ -4952,6 +4963,7 @@ function giveFeedback(idx, type) {
   }
   session.feedback = session.feedback.filter(f => f.idx !== idx);
   session.feedback.push({ idx, type, itemName });
+  if (allItems[idx]) rememberRating(allItems[idx], type);
 }
 
 function toggleDetails(id, btn) {
@@ -5013,6 +5025,15 @@ function handleImgError(img, proxyUrl, placeholderId) {
   const ph = document.getElementById(placeholderId);
   if (ph) ph.style.display = 'flex';
   reportImageFailure(img.getAttribute('data-orig') || '');
+}
+
+/* For the weekly report (2 Dec 2026): what kind of search just finished and
+   how many pieces were shown.  Nothing about the search or the person. */
+function reportSearchDone(kind, shown) {
+  try {
+    fetch('/api/search', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ searchDone: { kind, shown } }) }).catch(() => {});
+  } catch (e) {}
 }
 
 /* Tell the server which found photos wouldn't display (29 Nov 2026), so the
@@ -5215,9 +5236,18 @@ function setShopLookMode(useAlternative) {
 function buildFeedbackNote() {
   const liked = session.feedback.filter(f => f.type === 'up').map(f => f.itemName);
   const disliked = session.feedback.filter(f => f.type === 'down').map(f => f.itemName);
+  // Style memory: what they liked or passed on during earlier visits (signed-in
+  // people only).  Up to 8 of each, newest first, leaving out anything already
+  // rated this visit.  Used as a steer, not a shopping list.
+  const thisVisit = new Set(session.feedback.map(f => (f.itemName || '').toLowerCase()));
+  const describe = p => p.name + ((p.retailer || p.colour) ? ' (' + [p.retailer, p.colour].filter(Boolean).join(', ') + ')' : '');
+  const earlier = list => (list || []).filter(p => p && p.name && !thisVisit.has(p.name.toLowerCase())).slice(0, 8).map(describe);
+  const likedBefore = earlier(styleMemory.likes), dislikedBefore = earlier(styleMemory.dislikes);
   return [
     liked.length ? `User liked: ${liked.join(', ')}.` : '',
-    disliked.length ? `User disliked: ${disliked.join(', ')}. Avoid similar.` : ''
+    disliked.length ? `User disliked: ${disliked.join(', ')}. Avoid similar.` : '',
+    likedBefore.length ? `On earlier visits the user liked: ${likedBefore.join('; ')}. Look for similar styles, cuts and colours — not these exact pieces.` : '',
+    dislikedBefore.length ? `On earlier visits the user passed on: ${dislikedBefore.join('; ')}. Avoid similar.` : ''
   ].filter(Boolean).join(' ');
 }
 
@@ -5732,6 +5762,7 @@ async function runShopMore(idx, kind) {
     area.innerHTML = back;
     area.appendChild(statusEl);
     const items = await verifyAndFill(rawItems, RESULTS_NARROW, buildShopMorePrompt, statusEl);
+    reportSearchDone('shopmore', items.length);
 
     if (!items.length) {
       area.innerHTML = back + (lastSearchServiceProblem ? ourSideMessageHtml('search') : noneFromShopHtml(shopName));
@@ -7414,6 +7445,8 @@ async function findOutfits() {
     // Look searches: close matches first (the sort keeps the AI's order otherwise)
     if (isPhotoSearch) items = items.slice().sort((a, b) => isLooseMatch(a) - isLooseMatch(b));
     allItems = items;
+    reportSearchDone(isPhotoSearch ? 'look' : session.occasionParent === 'pairing' ? 'pairing'
+      : occasion ? 'occasion' : 'item', items.length);
 
     // If nothing survived, don't charge the user their free search for an
     // empty screen — show a real message and let them try again.
@@ -7655,6 +7688,7 @@ async function loadMore() {
 
     if (btn) btn.textContent = 'Checking links…';
     const newItems = await verifyAndFill(rawNew, MORE_RESULTS, (n, ex) => buildFn(n, [...exclude, ...ex]), null, allItems);
+    reportSearchDone('more', newItems.length);
 
     if (!newItems.length) {
       // Nothing new to add. Not counted — say so rather than leave the
@@ -8919,6 +8953,130 @@ function stopAssessmentCameras() {
   try { if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; } } catch (e) {}
 }
 
+/* ── Style memory and saved-piece emails (2 Dec 2026) ───────────────────
+   Both need someone signed in and the shared database connected (see
+   api/store.js).  Without the database the server answers ready:false and
+   everything here quietly does nothing — 👍 / 👎 still work for the visit,
+   as before, and the two Profile rows stay hidden.
+
+   • Style memory (api/style.js): each 👍 / 👎 is saved, and earlier ones are
+     added to every search (buildFeedbackNote).  Seen and cleared on the
+     Profile, under "Pieces you've rated".
+   • Saved-piece emails (api/watch.js): the ♥ list is copied to the server,
+     which checks those pages once a day (api/price-watch.js).  On by
+     default; switched off on the Profile or from the link in any email. */
+let styleMemory = { likes: [], dislikes: [], ready: false };
+let watchEmailsOn = true;
+let watchReady = false;
+let memberLoadedFor = '';   // which account the above belongs to
+
+async function memberApi(path, body) {
+  if (!clerkInstance || !clerkInstance.user || !clerkInstance.session) return null;
+  try {
+    const token = await clerkInstance.session.getToken();
+    const r = await fetch(path, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+      body: JSON.stringify(body) });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) { return null; }
+}
+
+// Once per account per visit, as soon as we know who's signed in.
+function loadMemberExtras() {
+  const user = clerkInstance && clerkInstance.user;
+  if (!user || memberLoadedFor === user.id) return;
+  memberLoadedFor = user.id;
+  // The ♥ list, so saving a piece adds to it rather than starting it afresh.
+  const meta = user.unsafeMetadata || {};
+  if (!wishlistItems.length) wishlistItems = meta.wishlistItems || [];
+  if (!wishlistSearches.length) wishlistSearches = meta.wishlistSearches || [];
+  memberApi('/api/style', { action: 'get' }).then(d => {
+    if (!d || !d.ready || memberLoadedFor !== user.id) return;
+    styleMemory = { likes: d.likes || [], dislikes: d.dislikes || [], ready: true };
+    renderMemoryRow();
+  });
+  memberApi('/api/watch', { action: 'get' }).then(d => {
+    if (!d || !d.ready || memberLoadedFor !== user.id) return;
+    watchReady = true; watchEmailsOn = d.emailsOn !== false;
+    renderWatchRow();
+    syncWatchList(true);   // catches pieces saved before this feature existed
+  });
+}
+
+const pieceFor = item => ({ name: item.name || '', retailer: item.retailer || '', colour: item.colour || '', url: item.url || '' });
+
+function rememberRating(item, type) {
+  if (!clerkInstance || !clerkInstance.user) return;
+  memberApi('/api/style', { action: 'rate', item: pieceFor(item), type }).then(d => {
+    if (!d || !d.ready) return;
+    styleMemory = { likes: d.likes || [], dislikes: d.dislikes || [], ready: true };
+    renderMemoryRow();
+  });
+}
+
+function renderMemoryRow() {
+  const row = document.getElementById('profileMemoryRow');
+  const val = document.getElementById('profileMemory');
+  if (!row || !val) return;
+  const show = !!(clerkInstance && clerkInstance.user && styleMemory.ready);
+  row.style.display = show ? '' : 'none';
+  const l = styleMemory.likes.length, d = styleMemory.dislikes.length;
+  val.textContent = (l || d)
+    ? [l ? l + ' liked' : '', d ? d + ' passed on' : ''].filter(Boolean).join(' · ')
+    : 'None yet — tap 👍 or 👎 on any result';
+  if (profileEditField === 'memory') document.getElementById('profileEditBody').innerHTML = memoryPanelHtml();
+}
+
+function memoryPanelHtml() {
+  const list = (which, items) => items.length
+    ? '<ul class="memory-list">' + items.map((p, i) =>
+        '<li><span>' + (p.url ? '<a href="' + esc(p.url) + '" target="_blank" rel="noopener">' + esc(p.name) + '</a>' : esc(p.name)) +
+        ((p.retailer || p.colour) ? ' <span class="memory-meta">' + esc([p.retailer, p.colour].filter(Boolean).join(' · ')) + '</span>' : '') +
+        '</span><button class="memory-x" title="Forget this one" aria-label="Forget ' + esc(p.name) + '" onclick="forgetRated(\'' + which + '\',' + i + ')">✕</button></li>').join('') + '</ul>'
+    : '<p class="memory-empty">Nothing here yet.</p>';
+  const any = styleMemory.likes.length || styleMemory.dislikes.length;
+  return '<p style="font-size:13px;color:var(--charcoal);line-height:1.7;margin:0 0 1rem;">We use these to steer your searches toward what you like — similar styles, cuts and colours.  Only you can see them.  Remove any you\'ve changed your mind about.</p>' +
+    '<div class="memory-heading">👍 Liked</div>' + list('likes', styleMemory.likes) +
+    '<div class="memory-heading">👎 Passed on</div>' + list('dislikes', styleMemory.dislikes) +
+    '<div class="profile-edit-actions" style="display:flex;">' +
+      (any ? '<button class="btn-back" onclick="forgetRated(\'all\')">Forget all</button>' : '<span></span>') +
+      '<button class="btn-next" onclick="closeProfileEdit()">Done</button></div>';
+}
+
+async function forgetRated(which, index) {
+  if (which === 'all' && !confirm('Forget every piece you\'ve rated?  Your searches will stop taking them into account.')) return;
+  const d = await memberApi('/api/style', { action: 'forget', which, index });
+  if (!d || !d.ready) { showToast("Sorry — that didn't work.  Please try again.", 4000); return; }
+  styleMemory = { likes: d.likes || [], dislikes: d.dislikes || [], ready: true };
+  renderMemoryRow();
+}
+
+let watchSyncTimer = null;
+function syncWatchList(now) {
+  if (!clerkInstance || !clerkInstance.user || !watchReady) return;
+  clearTimeout(watchSyncTimer);
+  // A short pause so tapping ♥ on several pieces sends one update, not many.
+  watchSyncTimer = setTimeout(() => {
+    memberApi('/api/watch', { action: 'sync', items: wishlistItems.map(pieceFor) });
+  }, now ? 0 : 1500);
+}
+
+function renderWatchRow() {
+  const row = document.getElementById('profileWatchRow');
+  const val = document.getElementById('profileWatch');
+  if (!row || !val) return;
+  row.style.display = (clerkInstance && clerkInstance.user && watchReady) ? '' : 'none';
+  val.textContent = watchEmailsOn ? 'On — price drops and back in stock' : 'Off';
+}
+
+async function setWatchEmails(on) {
+  const d = await memberApi('/api/watch', { action: 'settings', emailsOn: on });
+  if (!d || !d.ready) { showToast("Sorry — that didn't save.  Please try again.", 4000); return; }
+  watchEmailsOn = d.emailsOn !== false;
+  renderWatchRow();
+}
+
 /* ── Wishlist ── */
 // In-memory cache so we don't hammer Clerk on every re-render
 let wishlistItems = [];    // [{...item, savedAt}]
@@ -9057,11 +9215,13 @@ function toggleWishlistItem(idx) {
     if (btn) { btn.textContent = '♥'; btn.classList.add('saved'); btn.title = 'Saved'; }
   }
   saveWishlistToClerk();
+  syncWatchList();
 }
 
 function removeWishlistItem(idx) {
   wishlistItems.splice(idx, 1);
   saveWishlistToClerk();
+  syncWatchList();
   renderWishlistItems();
 }
 
@@ -9237,6 +9397,8 @@ function openProfile() {
   document.getElementById('profileHeight').textContent = hBand ? `${hBand.label} (${hBand.sub})` : '—';
   renderProfileDueRow();
   renderPlanRow();
+  renderMemoryRow();
+  renderWatchRow();
 
   // Shopping guide — draws the locked / empty / written state as appropriate.
   // Never generates on its own: that costs money, so it waits to be asked.
@@ -9258,6 +9420,9 @@ function editProfileField(field) {
   const panel = document.getElementById('profileEditPanel');
   const heading = document.getElementById('profileEditHeading');
   const body = document.getElementById('profileEditBody');
+  // The rated-pieces panel saves as you go, so it has its own "Done" instead.
+  const actions = panel.querySelector(':scope > .profile-edit-actions');
+  if (actions) actions.style.display = field === 'memory' ? 'none' : '';
 
   if (field === 'gender') {
     heading.textContent = 'Change gender';
@@ -9267,6 +9432,24 @@ function editProfileField(field) {
         <button class="chip ${profile.gender === 'men' ? 'selected' : ''}" onclick="profileTempSet('gender','men',this)">Men</button>
         <button class="chip ${profile.gender === 'non-binary' ? 'selected' : ''}" onclick="profileTempSet('gender','non-binary',this)">Non-binary</button>
       </div>`;
+
+  } else if (field === 'memory') {
+    heading.textContent = "Pieces you've rated";
+    body.innerHTML = memoryPanelHtml();
+
+  } else if (field === 'watchEmails') {
+    heading.textContent = 'Saved-piece emails';
+    const cur = watchEmailsOn ? 'on' : 'off';
+    body.innerHTML = `
+      <div class="quiz-opts">
+        <button class="quiz-opt ${cur === 'on' ? 'selected' : ''}" onclick="profileTempSetOpt('watchEmails','on',this)">
+          <span class="quiz-opt-dot"></span><span><strong>On</strong> — tell me when something I've saved is cheaper or back in stock</span>
+        </button>
+        <button class="quiz-opt ${cur === 'off' ? 'selected' : ''}" onclick="profileTempSetOpt('watchEmails','off',this)">
+          <span class="quiz-opt-dot"></span><span><strong>Off</strong> — no emails about saved pieces</span>
+        </button>
+      </div>
+      <p style="font-size:12px;color:var(--charcoal);line-height:1.7;margin-top:1rem;">We look at the pieces you've saved (♥) once a day and send at most one email a day.  A price is only mentioned if it's at least 5% lower than when you saved it.  Some shops don't let us look, so we can't watch everything.</p>`;
 
   } else if (field === 'billingEmails') {
     // Copy approved 22 Nov 2026. "The least we're allowed to send" answers
@@ -9487,6 +9670,9 @@ function saveProfileEdit() {
 
   } else if (profileEditField === 'billingEmails') {
     if (profileTempValues.billingEmails) profile.billingEmails = profileTempValues.billingEmails;
+
+  } else if (profileEditField === 'watchEmails') {
+    if (profileTempValues.watchEmails) setWatchEmails(profileTempValues.watchEmails === 'on');
 
   } else if (profileEditField === 'body') {
     if (profileTempValues.body) profile.body = profileTempValues.body;
@@ -10181,6 +10367,13 @@ async function joinWaitlist() {
         <div class="profile-row-value" id="profileBilling">—</div>
         <button class="profile-row-action" onclick="editProfileField('billingEmails')">Edit</button>
       </div>
+      <!-- Signed in, with the database connected: price-drop and back-in-stock
+           emails for saved pieces (api/watch.js, api/price-watch.js). -->
+      <div class="profile-row" id="profileWatchRow" style="display:none;">
+        <div class="profile-row-label">Saved-piece emails</div>
+        <div class="profile-row-value" id="profileWatch">—</div>
+        <button class="profile-row-action" onclick="editProfileField('watchEmails')">Edit</button>
+      </div>
       <!-- Gifts: give one, and see the ones you've given (links to copy). -->
       <div class="profile-row" id="profileGiftRow" style="display:none;">
         <div class="profile-row-label">Gifts</div>
@@ -10232,6 +10425,14 @@ async function joinWaitlist() {
         <div class="profile-row-label">Favourite retailers</div>
         <div class="profile-row-value" id="profileRetailers">—</div>
         <button class="profile-row-action" onclick="editProfileField('retailers')">Edit</button>
+      </div>
+
+      <!-- Style memory: the 👍 / 👎 they've given, kept between visits
+           (api/style.js). Signed in, with the database connected. -->
+      <div class="profile-row" id="profileMemoryRow" style="display:none;">
+        <div class="profile-row-label">Pieces you've rated</div>
+        <div class="profile-row-value" id="profileMemory">—</div>
+        <button class="profile-row-action" onclick="editProfileField('memory')">See</button>
       </div>
     </div>
 

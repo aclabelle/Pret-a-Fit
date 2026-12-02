@@ -14,6 +14,8 @@
    must therefore send its own mode and get its own branch below.
    ═══════════════════════════════════════════════════════════════════════════ */
 
+import { addStats, shopOf } from './store.js';   // running totals for the weekly report (2 Dec 2026)
+
 /* ── Abuse / cost protection ──────────────────────────────────────────────
    This endpoint spends real money on every call, so it should only answer
    requests coming from your own site. If you ever need to call it from
@@ -621,7 +623,37 @@ export function extractPageFacts(html) {
              || pick(/<meta[^>]+content=["']([^"']+)["'][^>]*name=["']twitter:image(?::src)?["']/i)
              || pick(/"image"\s*:\s*\[?\s*"([^"]+)"/i)
              || pick(/"image"\s*:\s*\[?\s*\{[^{}]*?"(?:url|contentUrl)"\s*:\s*"([^"]+)"/i);
-  return { title, ogTitle, isProduct, isListing, isSoldOut, stock, image };
+  // The price on the page, for saved-piece alerts (2 Dec 2026): the shop's
+  // own price tags first, then the product data.
+  const priceRaw = pick(/<meta[^>]+property=["'](?:product|og):price:amount["'][^>]*content=["']([^"']+)["']/i)
+                || pick(/<meta[^>]+content=["']([^"']+)["'][^>]*property=["'](?:product|og):price:amount["']/i)
+                || pick(/itemprop=["']price["'][^>]*content=["']([^"']+)["']/i)
+                || pick(/"@type"\s*:\s*"(?:Offer|AggregateOffer)"[^{}]*?"(?:price|lowPrice)"\s*:\s*"?([\d.,]+)/i)
+                || pick(/"(?:price|lowPrice)"\s*:\s*"?([\d.,]+)"?[^{}]*?"priceCurrency"/i)
+                || pick(/"priceCurrency"\s*:\s*"[A-Z]{3}"[^{}]*?"(?:price|lowPrice)"\s*:\s*"?([\d.,]+)/i);
+  const currency = (pick(/<meta[^>]+property=["'](?:product|og):price:currency["'][^>]*content=["']([A-Za-z]{3})["']/i)
+                || pick(/<meta[^>]+content=["']([A-Za-z]{3})["'][^>]*property=["'](?:product|og):price:currency["']/i)
+                || pick(/itemprop=["']priceCurrency["'][^>]*content=["']([A-Za-z]{3})["']/i)
+                || pick(/"priceCurrency"\s*:\s*"([A-Za-z]{3})"/i) || '').toUpperCase();
+  const price = parsePrice(priceRaw);
+  return { title, ogTitle, isProduct, isListing, isSoldOut, stock, image, price, currency };
+}
+
+// "1,299.00" → 1299, "1.299,00" → 1299, "89,90" → 89.9, "120" → 120.  null if
+// it isn't a sensible price.
+export function parsePrice(raw) {
+  let t = String(raw || '').replace(/[^\d.,]/g, '');
+  if (!t) return null;
+  const lastDot = t.lastIndexOf('.'), lastComma = t.lastIndexOf(',');
+  if (lastDot > -1 && lastComma > -1) {
+    t = lastComma > lastDot ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  } else if (lastComma > -1) {
+    t = /,\d{1,2}$/.test(t) ? t.replace(/,/g, '.') : t.replace(/,/g, '');
+  } else if ((t.match(/\./g) || []).length > 1) {
+    t = t.replace(/\.(?=\d{3}(\.|$))/g, '');
+  }
+  const n = parseFloat(t);
+  return Number.isFinite(n) && n > 0 && n < 1e6 ? n : null;
 }
 
 // A photo address from a page, made absolute ("//cdn…" and "/images/…" are
@@ -809,7 +841,7 @@ export function cleanProductUrl(url) {
   } catch { return url; }
 }
 
-async function checkProductPage(url, name, colour) {
+export async function checkProductPage(url, name, colour) {
   if (!isCheckableUrl(url)) return { url, alive: false, reason: 'bad url' };
   let r;
   try {
@@ -867,7 +899,8 @@ async function checkProductPage(url, name, colour) {
   const colourImage = findColourImage(html, r.url || url, hints);
   const photoColourUnsure = !colourImage && (hints.codes.length + hints.names.length) > 0 && hasSeveralColours(html);
   return { url, alive: true, reason: 'ok', stock: facts.stock,
-           image: colourImage || cleanImageUrl(facts.image, r.url || url), photoColourUnsure };
+           image: colourImage || cleanImageUrl(facts.image, r.url || url), photoColourUnsure,
+           price: facts.price, currency: facts.currency };
 }
 
 // Reads a slice of the page as lowercase text. If all we have is a HEAD
@@ -908,6 +941,20 @@ export default async function handler(req, res) {
     const list = (Array.isArray(req.body.imageFailed) ? req.body.imageFailed : [req.body.imageFailed])
       .slice(0, 12).map(u => String(u || '').replace(/[\r\n]/g, ' ').slice(0, 200));
     console.log('[IMG-FAIL] ' + list.join(' | '));
+    const shops = {};
+    list.forEach(u => { const k = shopOf(u) + '|img_failed'; shops[k] = (shops[k] || 0) + 1; });
+    await addStats({ img_failed: list.length }, shops);
+    return res.status(200).json({ ok: true });
+  }
+
+  // ── A search finished (added 2 Dec 2026), for the weekly report ─────────
+  // What the person actually saw: the kind of search, how many pieces, and
+  // whether it counted.  No search details or personal data.
+  if (req.body.searchDone) {
+    const d = req.body.searchDone || {};
+    const kind = String(d.kind || 'other').replace(/[^a-z]/gi, '').slice(0, 12) || 'other';
+    const shown = Math.max(0, Math.min(50, parseInt(d.shown, 10) || 0));
+    await addStats({ ['done_' + kind]: 1, ['shown_' + kind]: shown, done_nothing: shown === 0 ? 1 : 0 });
     return res.status(200).json({ ok: true });
   }
 
@@ -930,6 +977,7 @@ export default async function handler(req, res) {
     results.forEach((x, i) => { x.sentUrl = urls[i]; if (cleaned[i] !== urls[i]) x.cleanUrl = cleaned[i]; });
     // Second opinion on the ones the shop wouldn't show us (see VERIFY_ON).
     let secondLine = '';
+    const so = { asked: 0, confirmed: 0, removed: 0, unopened: 0, cost: 0 };
     if (VERIFY_ON && names && process.env.ANTHROPIC_API_KEY) {
       const toAsk = results.map((x, i) => ({ x, i })).filter(o => o.x.blocked).slice(0, MAX_VERIFY_PER_CHECK);
       if (toAsk.length) {
@@ -954,6 +1002,7 @@ export default async function handler(req, res) {
             }
           } else removed++;
         });
+        Object.assign(so, { asked: toAsk.length, confirmed, removed, unopened, cost });
         secondLine = ' secondOpinion: asked=' + toAsk.length + ' confirmed=' + confirmed + ' removed=' + removed +
           ' couldNotOpen=' + unopened + (notes.length ? ' (' + [...new Set(notes)].join(', ') + ')' : '') +
           ' model=' + VERIFY_MODEL + ' est=$' + cost.toFixed(4);
@@ -986,6 +1035,18 @@ export default async function handler(req, res) {
     const withImage = results.filter(x => x.alive && x.image);
     if (names) console.log('[IMAGES] found=' + withImage.length + ' of ' + results.filter(x => x.alive).length + ' kept' +
       (withImage.length ? ' | ' + withImage.map(x => x.image.slice(0, 160)).join(' | ') : ''));
+    // Running totals for the weekly report (api/weekly-report.js).
+    if (names) {
+      const shops = {};
+      rejected.forEach(x => { const k = shopOf(x.url) + '|removed'; shops[k] = (shops[k] || 0) + 1; });
+      blocked.forEach(x => { const k = shopOf(x.url) + '|unchecked'; shops[k] = (shops[k] || 0) + 1; });
+      await addStats({
+        links_checked: results.length, links_removed: rejected.length, links_unchecked: blocked.length,
+        links_kept: results.filter(x => x.alive).length, photos_found: withImage.length,
+        so_asked: so.asked, so_confirmed: so.confirmed, so_removed: so.removed, so_unopened: so.unopened,
+        cost_secondopinion: so.cost ? so.cost + 1e-9 : 0
+      }, shops);
+    }
     return res.status(200).json({ results: results.map(x => names
       ? Object.assign({ url: x.sentUrl || x.url, alive: x.alive, stock: stockOf(x), checked: !x.blocked },
                       x.image ? { image: x.image } : {},
@@ -1121,6 +1182,7 @@ Respond with a raw JSON array only. No markdown, no preamble, no explanation.`;
     // check needs all the search results, not just the last round's.
     let data;
     const allContent = [];
+    let callCost = 0, webSearchCount = 0;
     for (let round = 0; round < 3; round++) {
       let response = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -1148,6 +1210,8 @@ Respond with a raw JSON array only. No markdown, no preamble, no explanation.`;
       // Log before anything else can return early — a reply that got truncated
       // still cost money, and those are exactly the calls worth seeing.
       logCost(isRefill ? 'refill' : isWide ? resolvedMode + '-wide' : resolvedMode, data.usage);
+      callCost += costOf(MODEL, data.usage);
+      webSearchCount += (data.usage && data.usage.server_tool_use && data.usage.server_tool_use.web_search_requests) || 0;
       allContent.push(...(data.content || []));
 
       if (data.stop_reason !== 'pause_turn') break;
@@ -1170,8 +1234,15 @@ Respond with a raw JSON array only. No markdown, no preamble, no explanation.`;
 
     // Product searches: keep only products whose link a search actually
     // returned. See groundResults() above.
+    const costLabel = isRefill ? 'refill' : isWide ? resolvedMode + '_wide' : resolvedMode;
+    if (!isOutfitSearch) await addStats({ ['calls_' + costLabel]: 1, ['cost_' + costLabel]: callCost + 1e-9 });
     if (isOutfitSearch) {
       const g = groundResults(result, allContent);
+      await addStats({
+        ['calls_' + costLabel]: 1, ['cost_' + costLabel]: callCost + 1e-9, websearches: webSearchCount,
+        grounded_kept: g.kept || 0, grounded_invented: g.dropped.length,
+        empty_replies: (g.kept === null || g.kept === 0) ? 1 : 0
+      });
       if (g.kept !== null) {
         console.log('[GROUND] kept=' + g.kept + ' dropped=' + g.dropped.length +
           (g.dropped.length ? ' invented=' + g.dropped.slice(0, 5).join(' ') : ''));
