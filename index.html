@@ -7155,6 +7155,46 @@ function noneFromShopHtml(shopName) {
     </div>`;
 }
 
+/* Marketplaces: shown only when nothing else fits, or when asked for — by
+   name in the search, as the one shop, or among favourite retailers (owner's
+   decision, 2 Dec 2026).  The server's search rules say the same, and
+   relabel any marketplace link with the marketplace's own name. */
+const MARKETPLACE_NAMES = { amazon: 'Amazon', ebay: 'eBay', walmart: 'Walmart', etsy: 'Etsy', poshmark: 'Poshmark', depop: 'Depop', temu: 'Temu', shein: 'SHEIN', aliexpress: 'AliExpress' };
+function marketplaceOf(item) {
+  try {
+    const parts = new URL(item.url).hostname.toLowerCase().replace(/^www\./, '').split('.');
+    return parts.map(x => MARKETPLACE_NAMES[x]).find(Boolean) || '';
+  } catch (e) { return ''; }
+}
+function askedForMarketplace(name) {
+  const re = new RegExp('\\b' + name.replace(/[^a-z]/gi, '') + '\\b', 'i');
+  const words = [session.specificItem, session.shopLookDescription, session.shopLookFocus,
+    (document.getElementById('oneShopInput') || {}).value, (profile.retailers || []).join(' ')].join(' ');
+  return re.test(words) || (shopSearch && re.test(shopSearch.name + ' ' + (shopSearch.domain || '')));
+}
+/* Amazon sells different things in each country, and an amazon.com fashion
+   listing often can't be sent abroad: the owner's test (2 Dec 2026) found a
+   BOP coat on amazon.com that wouldn't ship to Singapore.  So an Amazon link
+   is only used if it's the shopper's own country's Amazon (any EU one for
+   euro countries).  Where we can't tell the country, or there's no local
+   Amazon (Hong Kong), it's left alone — it goes last anyway. */
+const LOCAL_AMAZON = { USD: ['amazon.com'], CAD: ['amazon.ca'], GBP: ['amazon.co.uk'], AUD: ['amazon.com.au'],
+  SGD: ['amazon.sg'], JPY: ['amazon.co.jp'], AED: ['amazon.ae'], INR: ['amazon.in'], BRL: ['amazon.com.br'],
+  ZAR: ['amazon.co.za'], EUR: ['amazon.de', 'amazon.fr', 'amazon.it', 'amazon.es', 'amazon.nl', 'amazon.com.be', 'amazon.ie', 'amazon.pl', 'amazon.se'] };
+function amazonForElsewhere(item) {
+  if (marketplaceOf(item) !== 'Amazon') return false;
+  const local = LOCAL_AMAZON[currencyForLocation(profile.location)];
+  if (!local) return false;
+  let host = '';
+  try { host = new URL(item.url).hostname.toLowerCase().replace(/^www\./, '').replace(/^smile\./, ''); } catch (e) { return false; }
+  return !local.includes(host);
+}
+
+function marketplaceNotAskedFor(item) {
+  const m = marketplaceOf(item);
+  return !!m && !askedForMarketplace(m);
+}
+
 function retailerKey(item) {
   try { return new URL(item.url).hostname.toLowerCase().replace(/^www\./, ''); }
   catch(e) { return String(item.retailer || '').toLowerCase(); }
@@ -7212,6 +7252,7 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
   const perRetailer = {};
   (alreadyShown || []).forEach(i => { const k = retailerKey(i); perRetailer[k] = (perRetailer[k] || 0) + 1; });
   const accept = (item) => {
+    if (amazonForElsewhere(item)) return;   // likely won't ship to them (2 Dec 2026)
     if (shopSearch) {
       // One shop: everything from that shop is welcome, anything else isn't.
       if (onShopSite(item, shopSearch)) good.push(item);
@@ -7295,6 +7336,13 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
     // If we have enough good results, stop.  "Enough" is the full page, or
     // topUpBelow pieces, whichever is fewer — see the cost notes above.
     if (good.length >= Math.min(targetCount, topUpBelow)) break;
+    // Discover more (2 Dec 2026): pieces held back only because that shop is
+    // already on screen twice still count here.  A test "Discover more" paid
+    // for two extra rounds (~30¢) because its new Nordstrom pieces were held
+    // back by the Nordstrom pieces above them — and were then shown anyway.
+    // A first search still tops up for variety (the all-ASOS-Petite problem).
+    if (alreadyShown && alreadyShown.length && !shopSearch &&
+        good.length + overflow.length >= Math.min(targetCount, topUpBelow)) break;
 
     // If we've done all replacement rounds, stop
     if (round === MAX_ROUNDS) break;
@@ -7347,7 +7395,9 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
   // the ones a shop wouldn't let us check at all (a dead Net-a-Porter link got
   // through that way).  Look searches keep close matches ahead of loose ones.
   // Otherwise the AI's own order is kept.
-  const rank = i => (isLooseMatch(i) ? 4 : 0) + (i.unchecked ? 2 : 0) + (i.stockUnconfirmed ? 1 : 0);
+  // Marketplaces (Amazon, eBay…) go last unless the person asked for one
+  // (owner's decision, 2 Dec 2026): they're there when nothing else fits.
+  const rank = i => (marketplaceNotAskedFor(i) ? 8 : 0) + (isLooseMatch(i) ? 4 : 0) + (i.unchecked ? 2 : 0) + (i.stockUnconfirmed ? 1 : 0);
   good = good.map((it, k) => ({ it, k })).sort((a, b) => rank(a.it) - rank(b.it) || a.k - b.k).map(o => o.it);
   return good.slice(0, targetCount);
 }
@@ -7679,8 +7729,18 @@ async function loadMore() {
     const buildFn = shopMore ? buildShopMorePrompt
       : isPhotoSearch ? buildPhotoSearchPrompt : (isPairingSearch ? buildPairingPrompt : buildPrompt);
 
+    // Shops already on screen twice: ask for others this time (2 Dec 2026),
+    // so the new pieces aren't held back by the 2-per-shop limit.
+    const shopCounts = {};
+    allItems.forEach(i => { const r = (i.retailer || '').trim(); if (r) shopCounts[r] = (shopCounts[r] || 0) + 1; });
+    const crowded = Object.keys(shopCounts).filter(r => shopCounts[r] >= MAX_PER_RETAILER);
+    const steer = crowded.length && !shopMore
+      ? '\n\nThe user has already been shown ' + MAX_PER_RETAILER + ' or more pieces from: ' + crowded.join(', ') + '.  Choose other retailers this time.'
+      : '';
+    const buildFnSteered = (n, ex) => { const b = buildFn(n, ex); return Object.assign({}, b, { prompt: b.prompt + steer }); };
+
     // Ask for 6, so we have spares after verification; show MORE_RESULTS
-    const { prompt, imageBase64, imageMediaType } = buildFn(6, exclude);
+    const { prompt, imageBase64, imageMediaType } = buildFnSteered(6, exclude);
     const body = addShopToBody({ prompt, mode: 'search' });
     if (usesImage && !shopMore && imageBase64) { body.imageBase64 = imageBase64; body.imageMediaType = imageMediaType; }
 
@@ -7695,7 +7755,7 @@ async function loadMore() {
     const rawNew = parseItems(data.result);
 
     if (btn) btn.textContent = 'Checking links…';
-    const newItems = await verifyAndFill(rawNew, MORE_RESULTS, (n, ex) => buildFn(n, [...exclude, ...ex]), null, allItems);
+    const newItems = await verifyAndFill(rawNew, MORE_RESULTS, (n, ex) => buildFnSteered(n, [...exclude, ...ex]), null, allItems);
     reportSearchDone('more', newItems.length);
 
     if (!newItems.length) {
@@ -11028,7 +11088,33 @@ async function joinWaitlist() {
       <!--
       <div class="privacy-section">
         <div class="privacy-heading">I'm expecting. Can Prêt-à-Fit help?</div>
-        <p class="editorial-p">Yes. Open your Profile and tap Edit next to "Expecting", then choose the month you're due. From then on every recommendation is suited to the stage you're at, and each search lets you say whether it's for now, later in the pregnancy, or for after the birth — a coat for January is a different coat at 20 weeks than at 36. We mix pieces from maternity ranges with ordinary clothes that work with a bump, and say which is which. We keep only the month, nothing else, and use it for nothing but your recommendations. Once that month has passed we simply stop applying it, and you can clear it in one tap whenever you like.</p>
+        <p class="editorial-p">Yes. Open your Profile and tap Edit next to "Expecting", then choose the month you're due. From then on every recommendation is suited to the stage you're at, and each search lets you say whether it's for now, later in the pregnancy, or for after the birth — a coat for January is a different coat at 20 weeks than at 36. We mix pieces from maternity ranges with ordinary clothes that work with a bump, and say which is which. We keep only the month, nothing else, and use it for nothing but your recommendations. A few weeks after that month we simply stop applying it, and you can clear it in one tap whenever you like. If you've already had your baby, there's no need to set anything: just say so in your search — "postpartum jeans with a soft waist", "a nursing-friendly dress for a wedding" — and we'll look for pieces that work now.</p>
+      </div>
+      -->
+
+      <!-- POST-LAUNCH FAQ (added 2 Dec 2026, with style memory, saved-piece
+           emails and the new saved searches), parked with the ones above.
+           At launch, delete the comment markers.  The figures here (5%, once
+           a day, one email a day, five pieces, 25 likes, 20 searches) match
+           api/price-watch.js, api/style.js and saveSearchToWishlist() — if
+           one changes, change it here too, and on the privacy page. -->
+      <!--
+      <div class="privacy-section">
+        <div class="privacy-heading">Will you tell me if something I've saved goes on sale?</div>
+        <p class="editorial-p">Yes — if you're signed in, and the shop lets us look. Tap ♥ on any piece to save it, and about once a day we check that piece's page on the shop's own site. The first time we look, we simply note its price. After that we email you when it's at least 5% cheaper than it was, or when it was sold out — in the colour we suggested, where the shop shows colours separately — and has come back in stock. If the price keeps falling we'll tell you again, but only when it has dropped at least another 5%, so a slow slide doesn't fill your inbox.</p>
+        <p class="editorial-p">You'll never get more than one of these emails a day; if several pieces change at once, they come together in one. They don't use any of your searches, and they're included whichever plan you're on.</p>
+        <p class="editorial-p">A few honest limits. Some shops don't allow automated visits to their pages, and we can't watch pieces there. We see the price the shop's page shows, so a discount that needs a code, or only appears in your basket, may not reach us. And prices and sizes move quickly, so always check the shop's site before you buy. The price we quote is the one we last saw, in the shop's currency.</p>
+        <p class="editorial-p">To stop watching a piece, remove it from Saved. To stop the emails altogether, switch off "Saved-piece emails" on your Profile, or use the link at the bottom of any of them — one tap, no questions.</p>
+      </div>
+
+      <div class="privacy-section">
+        <div class="privacy-heading">Does Prêt-à-Fit remember what I like?</div>
+        <p class="editorial-p">If you're signed in, yes. Every time you tap 👍 or 👎 on a result, we remember that piece — its name, the shop and the colour — and lean your later searches towards similar styles, cuts and colours, and away from what you passed on. It's a nudge, not a rule: we won't keep showing you the same pieces, and your profile and what you ask for always come first. We keep your 25 most recent of each. You can see them all on your Profile under "Pieces you've rated", remove any you've changed your mind about, or forget them all at once. Nobody but you can see them.</p>
+      </div>
+
+      <div class="privacy-section">
+        <div class="privacy-heading">Can I go back to an earlier search?</div>
+        <p class="editorial-p">Yes. Tap "Save this search" above your results, and it appears under Saved, in Past searches — showing what you looked for, your budget and anything you asked us to avoid, and which shops the results came from. "Search again" sets the search up exactly as it was; nothing runs, and nothing is counted, until you press the search button yourself, so you can change anything first. We don't keep photos, so for a Look or Perfect pairing search you'll need to add the photo again. We keep up to 20 of your most recent saved searches.</p>
       </div>
       -->
 

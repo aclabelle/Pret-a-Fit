@@ -223,13 +223,37 @@ export function groundResults(resultText, content) {
   const items = parseItemArray(resultText);
   if (!items) return { text: resultText, kept: null, dropped: [] };
   const known = collectSearchResultUrls(content);
-  const kept = [], dropped = [];
+  const kept = [], dropped = [], relabelled = [];
   for (const item of items) {
     const n = item && normaliseForMatch(item.url);
-    if (n && known.has(n)) kept.push(item);
+    if (n && known.has(n)) {
+      const was = item.retailer;
+      if (labelByLink(item)) relabelled.push(was + '→' + item.retailer);
+      kept.push(item);
+    }
     else dropped.push(item && item.url);
   }
-  return { text: JSON.stringify(kept), kept: kept.length, dropped };
+  return { text: JSON.stringify(kept), kept: kept.length, dropped, relabelled };
+}
+
+/* Added 2 Dec 2026: the shop name on a card must be where the link goes.
+   A test search showed "Shopbop" on an amazon.com listing for "BOP Women's
+   Cora Wrap Coat" — BOP is Shopbop's own label, and Shopbop is owned by
+   Amazon, so the AI named the shop after the brand.  Tapping it then opened
+   Amazon, which looks like a mistake (or worse) to the person.  For the big
+   marketplaces, whatever the AI called the shop, the card now says the
+   marketplace's own name.  Ordinary shops are left alone: their names often
+   differ from their web addresses (ME+EM is meandem.com, J.Crew jcrew.com).
+   Returns true when the name was changed. */
+const MARKETPLACES = { amazon: 'Amazon', ebay: 'eBay', walmart: 'Walmart', etsy: 'Etsy', poshmark: 'Poshmark', depop: 'Depop', temu: 'Temu', shein: 'SHEIN', aliexpress: 'AliExpress' };
+export function labelByLink(item) {
+  if (!item || !item.url) return false;
+  let host;
+  try { host = baseDomain(new URL(item.url).hostname); } catch { return false; }
+  const name = MARKETPLACES[host.split('.')[0]];
+  if (!name || String(item.retailer || '').trim().toLowerCase() === name.toLowerCase()) return false;
+  item.retailer = name;
+  return true;
 }
 
 /* ── One-shop searches ────────────────────────────────────────────────────
@@ -1129,6 +1153,8 @@ ${shop ? `- ONE SHOP ONLY: the user has asked for products from ${shop.name}${sh
 - STOCK (added 28 Nov 2026): read each product's search result before choosing it.  If it says "sold out", "out of stock", "no longer available", "this item is unavailable" or similar, or shows no price, leave that product out.  Prefer results that show a current price and sizes to choose from.  Pre-owned and vintage one-offs sell fast, so only use one if nothing new matches.
 - COLOUR (added 30 Nov 2026): every item must include "colour": the exact colour you are recommending, as the shop names it (for example "Black", "Ivory", "Light Cream").  Choose a colour that suits the person's palette, and where the shop has a separate link or option for each colour, use the link for that colour.  If the search result shows that colour as sold out or unavailable, choose another suitable colour or leave the item out.
 - REGION (added 30 Nov 2026): use each shop's site for the country the person ships to, or its main international site.  Don't use a link to another country's version of the shop (for example "/ca/", "/au/", "/ae/" or "en-bh" in the address) unless that is where they ship.
+- SHIPPING (added 2 Dec 2026): only recommend pieces the shop will deliver to the "Ships to" location in the request.  If a result says the item can't be shipped there, or the shop only delivers within another country, leave it out.  When unsure about a smaller shop, prefer one you know delivers there.  For Amazon, only use that country's own Amazon site (amazon.sg for Singapore, amazon.co.uk for the UK, amazon.com for the US, and so on): listings on another country's Amazon often can't be sent abroad.
+- MARKETPLACES (added 2 Dec 2026): don't use Amazon, eBay, Walmart, Etsy, Poshmark, Depop, Temu, SHEIN or AliExpress unless the request names one of them (in what the user typed, or as a favourite or only retailer), or you genuinely can't find enough suitable pieces at fashion retailers — then a marketplace may fill the remaining places.
 - DEPARTMENT (added 28 Nov 2026): every item must come from the department for the gender given in the request (women's or men's).  Check the result's text, breadcrumb and link (for example "/men/", "mens", "Men's", "/women/") and leave out anything from the other department.  Unisex items are fine, and if the gender is non-binary any department is fine.  Never include a men's item in a women's search, or a women's item in a men's search.
 
 LINKS — this is critical:
@@ -1142,6 +1168,7 @@ ${shop ? '' : '- Strongly prefer large, stable retailers with reliable URLs: Net
 - Every "url" is automatically compared against the pages your web searches actually returned. Any url that did not appear in your search results is discarded before the user sees it, so never construct, guess, shorten or edit a url — copy it exactly from a search result.
 - Search in a way that returns individual product pages, not listings: include the brand, the product's name and the retailer in your query (e.g. "Isabel Marant Freya silk minidress Mytheresa").
 - The "name" must be the product's real name as the retailer shows it on that page, because the page title is checked against it.
+- The "retailer" is the shop whose website the link is on — never the brand, and never the seller inside a marketplace.  An amazon.com link is "Amazon", even when the piece is a Shopbop, BOP or any other brand's item.
 
 IMAGES:
 - The "imageUrl" must be a direct CDN image URL ending in .jpg, .jpeg, .png, or .webp. No redirect URLs, no tracking URLs.
@@ -1245,7 +1272,8 @@ Respond with a raw JSON array only. No markdown, no preamble, no explanation.`;
       });
       if (g.kept !== null) {
         console.log('[GROUND] kept=' + g.kept + ' dropped=' + g.dropped.length +
-          (g.dropped.length ? ' invented=' + g.dropped.slice(0, 5).join(' ') : ''));
+          (g.dropped.length ? ' invented=' + g.dropped.slice(0, 5).join(' ') : '') +
+          (g.relabelled && g.relabelled.length ? ' relabelled=' + g.relabelled.join(', ') : ''));
       }
       // Added 28 Nov 2026: when a search comes back with nothing at all (or
       // with something that isn't a product list), log what the AI said
