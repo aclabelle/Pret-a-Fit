@@ -218,6 +218,7 @@ html, body {
   width: 100%;
 }
 
+.chip-date { opacity: 0.6; font-size: 0.92em; }
 .chip {
   padding: 8px 18px;
   border: 0.5px solid var(--dust);
@@ -4235,6 +4236,9 @@ renderLocationQuick('locationInput', 'locationQuickRow');
 
 /* ── Occasions ── */
 const occasions = [
+  // "Coming up" (4 Dec 2026): holidays and celebrations in the next ten weeks
+  // or so; its hint and choices are worked out from today — see HOLIDAYS.
+  { id: 'seasonal', name: 'Coming up', hint: 'Holidays & celebrations', children: [] },
   { id: 'work', name: 'Work', hint: 'Office & professional', children: ['Business formal','Business casual','Creative field','Client-facing','Working from home'] },
   { id: 'active', name: 'Active', hint: 'Sport & movement', children: ['Yoga / Pilates','Running','HIIT / gym','Swimming','Hiking'] },
   { id: 'social', name: 'Social', hint: 'Evenings & events', children: ['Casual daytime','Brunch / lunch','Date night','Cocktail party','Wedding guest','Black tie / gala'] },
@@ -4245,10 +4249,144 @@ const occasions = [
   { id: 'shoplook', name: 'Shop a look', hint: 'Upload a photo to find similar items', children: [] }
 ];
 
+/* ── Coming up: holidays and celebrations (added 4 Dec 2026) ─────────────────
+   The occasion list opens with "Coming up", offering whatever falls in the
+   next ten weeks or so (LOOKAHEAD_DAYS) — in December: Hanukkah, Christmas,
+   New Year's Eve, then Lunar New Year and Valentine's Day as they come into
+   range — nearest first, at most six.  A holiday stays until its last day.
+   Each one carries a short note on what people usually dress for, which
+   goes into the search (see seasonalNote()).
+
+   Dates: fixed ones and Easter-based ones are worked out; holidays that
+   follow the lunar, Hebrew, Islamic or Hindu calendars can't be, so they
+   are listed in HOLIDAY_DATES — checked 4 Dec 2026 against Hebcal, the
+   Islamic astronomical forecasts and published Diwali / Lunar New Year
+   tables.  ⚠ They run out after 2028: add the next years' dates before
+   then, or those holidays simply stop appearing.  Eid dates depend on the
+   moon being sighted, so they're shown as "around". */
+const LOOKAHEAD_DAYS = 75;
+const HOLIDAY_DATES = {
+  hanukkah:     [['2026-12-04', '2026-12-12'], ['2027-12-24', '2028-01-01'], ['2028-12-12', '2028-12-20']],
+  lunarNewYear: [['2027-02-06'], ['2028-01-26']],
+  eidFitr:      [['2027-03-09'], ['2028-02-26']],
+  eidAdha:      [['2027-05-16'], ['2028-05-05']],
+  diwali:       [['2026-11-08'], ['2027-10-29'], ['2028-10-17']],
+  // Added 4 Dec 2026 (checked against Hebcal / Chabad, Drik Panchang, ascot.com)
+  roshHashanah: [['2027-10-01', '2027-10-03'], ['2028-09-20', '2028-09-22']],
+  navratri:     [['2027-09-30', '2027-10-08'], ['2028-09-19', '2028-09-27']],
+  holi:         [['2027-03-22'], ['2028-03-11']],
+  royalAscot:   [['2027-06-15', '2027-06-19']]          // 2028 not announced yet
+};
+const HOLIDAYS = [
+  { id: 'hanukkah', label: 'Hanukkah', dated: 'hanukkah',
+    guide: 'family dinners, candle-lighting and parties over eight nights — polished but relaxed: soft knits, smart separates, something dressier for a party; blue, white, silver and gold make natural accents' },
+  { id: 'christmas', label: 'Christmas', fixed: [12, 25],
+    guide: 'Christmas lunch or dinner and the parties through December — festive but comfortable enough to sit and eat in: rich jewel tones, velvet, satin, a touch of sparkle' },
+  { id: 'nye', label: "New Year's Eve", fixed: [12, 31],
+    guide: 'a party or night out, the most glamorous evening of the year — sequins, metallics, satin, a great dress or a sharp suit, shoes they can stand in all night' },
+  { id: 'lny', label: 'Lunar New Year', dated: 'lunarNewYear',
+    guide: 'the reunion dinner and visits to family — new clothes are customary; red and gold are traditional and lucky, and all-black or all-white outfits are best avoided as they are linked with mourning; polished and modest enough for visiting elders' },
+  { id: 'valentines', label: "Valentine's Day", fixed: [2, 14],
+    guide: 'a date or a dinner out — romantic and flattering, something they feel confident in; red and pink are classic but not required' },
+  { id: 'eidFitr', label: 'Eid al-Fitr', dated: 'eidFitr', around: true,
+    guide: 'Eid prayers, family visits and celebration meals — new clothes are customary; modest: long sleeves, longer hemlines, looser fits, pieces that work with a headscarf; rich colours and embellishment suit the occasion' },
+  { id: 'eidAdha', label: 'Eid al-Adha', dated: 'eidAdha', around: true,
+    guide: 'Eid prayers, family visits and celebration meals — modest: long sleeves, longer hemlines, looser fits, pieces that work with a headscarf; elegant and celebratory' },
+  { id: 'easter', label: 'Easter', easter: 0,
+    guide: 'Easter Sunday lunch, brunch or church — fresh, polished daywear: spring colours and florals (or autumn pieces in the southern hemisphere)' },
+  { id: 'mothersUK', label: "Mother's Day", easter: -21, regions: ['GBP'],
+    guide: 'a lunch or afternoon out with family — pretty, polished daywear' },
+  { id: 'mothers', label: "Mother's Day", nthWeekday: [5, 0, 2], regions: ['USD', 'CAD', 'AUD', 'SGD', 'HKD', 'JPY', 'INR', 'ZAR', 'BRL'],
+    guide: 'a lunch, brunch or afternoon out with family — pretty, polished daywear' },
+  { id: 'july4', label: 'Fourth of July', fixed: [7, 4], regions: ['USD'],
+    guide: 'barbecues, picnics and fireworks — easy, breathable summer pieces; red, white and navy if they like' },
+  { id: 'diwali', label: 'Diwali', dated: 'diwali',
+    guide: 'Diwali parties, puja and family gatherings — bright, rich colours, metallic and embellished pieces, Indian or fusion wear (a saree, lehenga, anarkali or kurta set, or Indo-western pieces); many avoid black as the main colour for the festival' },
+  { id: 'roshHashanah', label: 'Rosh Hashanah', dated: 'roshHashanah',
+    guide: 'synagogue services and festive family meals — many wear new or their best clothes; smart and modest enough for synagogue (covered shoulders, knee-length or longer); white is traditional for some' },
+  { id: 'navratri', label: 'Navratri', dated: 'navratri',
+    guide: 'nine nights of garba and dandiya dancing — colourful, embellished chaniya cholis, lehengas or kurta sets (often a different colour each night), light and easy to dance in for hours in a warm, crowded room' },
+  { id: 'holi', label: 'Holi', dated: 'holi',
+    guide: 'playing with coloured powder and water — white is traditional; inexpensive, breathable cotton pieces they won\'t mind being stained for good (a white kurta, tee or loose trousers); nothing precious, delicate or dry-clean only, and keep to the lower end of the budget' },
+  { id: 'royalAscot', label: 'Royal Ascot', dated: 'royalAscot', regions: ['GBP'],
+    guide: 'Royal Ascot, which has strict dress codes: dresses and skirts of modest length, covered shoulders or substantial straps, and a hat or headpiece (fascinators are not allowed in the Royal Enclosure); men wear morning dress or a suit and tie depending on the enclosure; shoes they can walk on grass in' },
+  { id: 'melbourneCup', label: 'Melbourne Cup', nthWeekday: [11, 2, 1], regions: ['AUD'],
+    guide: 'spring racing — a race-day dress or tailored set, a fascinator or headpiece, block heels or wedges for the grass; often warm, so breathable fabrics' },
+  { id: 'kentuckyDerby', label: 'Kentucky Derby', nthWeekday: [5, 6, 1], regions: ['USD'],
+    guide: 'Derby Day — bright, cheerful dresses with a statement hat or fascinator; men in light or pastel suits, seersucker, bow ties; shoes for standing and grass' },
+  { id: 'halloween', label: 'Halloween', fixed: [10, 31],
+    guide: 'a Halloween party — stylish, wearable pieces with a dark or playful edge rather than a costume' },
+  { id: 'thanksgivingCA', label: 'Thanksgiving', nthWeekday: [10, 1, 2], regions: ['CAD'],
+    guide: 'a long family dinner — cosy and polished, comfortable at the waist: knits, autumn colours' },
+  { id: 'thanksgiving', label: 'Thanksgiving', nthWeekday: [11, 4, 4], regions: ['USD'],
+    guide: 'a long family dinner — cosy and polished, comfortable at the waist: knits, autumn colours' }
+];
+
+const dayStart = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const parseDay = t => { const [y, m, d] = t.split('-').map(Number); return new Date(y, m - 1, d); };
+function easterSunday(y) {          // Anonymous Gregorian algorithm
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, month - 1, day);
+}
+function nthWeekdayOf(y, month, weekday, n) {   // month 1–12, weekday 0 = Sunday
+  const first = new Date(y, month - 1, 1);
+  return new Date(y, month - 1, 1 + ((weekday - first.getDay() + 7) % 7) + 7 * (n - 1));
+}
+function holidayDates(h) {          // [{start, end}] for this year and next
+  const y = new Date().getFullYear(), out = [];
+  if (h.dated) (HOLIDAY_DATES[h.dated] || []).forEach(([a, b]) => out.push({ start: parseDay(a), end: parseDay(b || a) }));
+  [y, y + 1].forEach(yr => {
+    let d = null;
+    if (h.fixed) d = new Date(yr, h.fixed[0] - 1, h.fixed[1]);
+    if (h.easter !== undefined) { d = easterSunday(yr); d.setDate(d.getDate() + h.easter); }
+    if (h.nthWeekday) d = nthWeekdayOf(yr, h.nthWeekday[0], h.nthWeekday[1], h.nthWeekday[2]);
+    if (d) out.push({ start: d, end: d });
+  });
+  return out;
+}
+function upcomingHolidays(now) {
+  const today = dayStart(now || new Date());
+  // While the page is still loading, the place list isn't ready yet; the tile
+  // is rebuilt each time "Occasion" is chosen, by which time it is.
+  let region = '';
+  try { region = currencyForLocation(profile.location); } catch (e) {}
+  const list = [];
+  HOLIDAYS.forEach(h => {
+    if (h.regions && !h.regions.includes(region)) return;
+    holidayDates(h).forEach(({ start, end }) => {
+      if (end < today || (start - today) / 86400000 > LOOKAHEAD_DAYS) return;
+      if (!list.some(x => x.label === h.label)) list.push(Object.assign({ start, end }, h));
+    });
+  });
+  return list.sort((a, b) => a.start - b.start).slice(0, 6);
+}
+function holidayWhen(h, long) {
+  const opts = long ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'short' };
+  const f = d => d.toLocaleDateString('en-GB', opts);
+  const span = h.end > h.start
+    ? (long ? f(h.start) + ' to ' + f(h.end) : h.start.getDate() + (h.start.getMonth() === h.end.getMonth() ? '' : ' ' + h.start.toLocaleDateString('en-GB', { month: 'short' })) + '–' + f(h.end))
+    : f(h.start);
+  return (h.around ? (long ? 'around ' : '~') : '') + span;
+}
+// Added to the search when a "Coming up" holiday is chosen.
+function seasonalNote() {
+  if (session.occasionParent !== 'seasonal' || !session.occasionChild) return '';
+  const h = upcomingHolidays().find(x => x.label === session.occasionChild);
+  if (!h) return '';
+  return 'Occasion: ' + h.label + ' (' + holidayWhen(h, true) + '). What people usually dress for: ' + h.guide +
+    '.  Adapt this to their gender, style and profile, and to the season and weather where they live on that date (for example, December is summer in Australia, and Singapore is hot all year).';
+}
+
 function buildOccasions() {
   // Only build the occasion category tiles (work, active, social etc.)
   // 'specific' and 'shoplook' are now handled at tier-0 level
-  const occasionOnlyList = occasions.filter(o => o.id !== 'specific' && o.id !== 'shoplook');
+  const coming = upcomingHolidays();
+  const seasonal = occasions.find(o => o.id === 'seasonal');
+  seasonal.hint = coming.length ? coming.slice(0, 2).map(h => h.label).join(', ') + (coming.length > 2 ? ' & more' : '') : '';
+  const occasionOnlyList = occasions.filter(o => o.id !== 'specific' && o.id !== 'shoplook' && (o.id !== 'seasonal' || coming.length));
   document.getElementById('occasionParents').innerHTML = occasionOnlyList.map(o =>
     `<div class="occasion-sub" data-id="${o.id}" onclick="selectOccasionParent('${o.id}')">
       <div class="occasion-sub-name">${o.name}</div>
@@ -4296,6 +4434,7 @@ function selectTier0(type, el) {
   if (searchBtn) searchBtn.textContent = type === 'fitcheck' ? 'Check this piece' : 'Find my outfits';
 
   if (type === 'occasion') {
+    buildOccasions();   // "Coming up" changes with the date and the shipping country
     document.getElementById('occasionTier1').style.display = 'block';
   } else if (type === 'item') {
     session.occasionParent = 'specific';
@@ -4432,6 +4571,14 @@ function selectOccasionParent(id) {
   const occ = occasions.find(o => o.id === id);
   const childContainer = document.getElementById('occasionChildren');
 
+  if (id === 'seasonal') {
+    childContainer.innerHTML = `<div class="occasion-children open">${
+      upcomingHolidays().map(h =>
+        `<button class="chip" data-value="${esc(h.label)}" onclick="selectOccasionChild(this)">${esc(h.label)} <span class="chip-date">· ${esc(holidayWhen(h))}</span></button>`
+      ).join('')
+    }</div>`;
+    return;
+  }
   if (occ.children.length === 0) {
     session.occasionChild = 'surprise me — show a curated selection of beautiful things across any category';
     childContainer.innerHTML = '';
@@ -5630,7 +5777,7 @@ function buildPrompt(count, exclude=[]) {
   const localNote = session.localOnly ? 'Local retailers only.' : '';
   const excludeItems = exclude.length ? `Do NOT repeat these items already shown: ${exclude.join(', ')}.` : '';
   const feedbackNote = buildFeedbackNote();
-  const notes = joinNotes(vibeNote, museNote, retailerNote, colourNote, climateNote, exclNote, localNote, feedbackNote, excludeItems);
+  const notes = joinNotes(seasonalNote(), vibeNote, museNote, retailerNote, colourNote, climateNote, exclNote, localNote, feedbackNote, excludeItems);
 
   // Specific item search mode
   if (session.occasionParent === 'specific' && session.specificItem) {
@@ -9354,6 +9501,7 @@ function describeSavedSearch(s) {
     const occ = occasions.find(o => o.id === p.occasionParent);
     const parent = occ ? occ.name : firstUpper(p.occasionParent || 'Search');
     title = p.occasionParent === 'browse' ? 'Just browsing — surprise me'
+          : p.occasionParent === 'seasonal' ? (p.occasionChild || 'A holiday or celebration')
           : (p.occasionChild ? parent + ' — ' + p.occasionChild : parent);
   }
   const sym = CURRENCY_SYMBOLS[p.currency] || (p.currency ? p.currency + ' ' : '');
