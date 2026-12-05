@@ -57,6 +57,9 @@ html, body {
 /* Instagram and TikTok at the foot of the main screens (5 Dec 2026).  Added
    by addSocialFooters(); the policy pages get the same links from
    build_pages.py, and the waitlist screen has them with its policy links. */
+.excl-always { font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--bark); margin-left: 6px; }
+.excl-make-always { background: none; border: none; padding: 0 0 0 6px; font-size: 10px; color: var(--bark); text-decoration: underline; cursor: pointer; font-family: inherit; }
+.excl-make-always:hover { color: var(--ink); }
 .social-footer { margin-top: auto; padding: 2.5rem 1.5rem 2rem; display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0.6rem 1.4rem; }
 .social-footer .sf-label { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dust); }
 .social-footer a { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--bark); text-decoration: none; }
@@ -3453,6 +3456,7 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
       <div class="app-section-title">Things to avoid</div>
       <p style="font-size:12px;color:var(--charcoal);line-height:1.6;margin-bottom:1rem;">Tell us what you'd rather not see in your results — colours, patterns, silhouettes, anything. Click below to add common exclusions, or type your own.</p>
       <div class="tag-row" id="exclusionTags"></div>
+      <p id="exclusionAlwaysNote" style="display:none;font-size:11.5px;font-style:italic;color:var(--bark);margin:-0.25rem 0 0.75rem;">Things marked "Always" come from your Profile and are left out of every search.  Tap × to skip one just for this visit.</p>
       <div class="add-row">
         <input class="text-input" type="text" id="exclusionInput" placeholder="e.g. florals, sequins, crop tops…" onkeydown="if(event.key==='Enter') addExclusion()" style="margin:0;" />
         <button class="btn-add" onclick="addExclusion()">Add</button>
@@ -3577,7 +3581,8 @@ const profile = {
   billingEmails: '',
   // The currency they picked themselves ('' = never picked: follow the
   // shipping location).  See applyDefaultCurrency().
-  currency: ''
+  currency: '',
+  avoid: []   // "Always avoid" (5 Dec 2026): applied to every search
 };
 const session = {
   occasionParent: '', occasionChild: '', climate: '',
@@ -4772,7 +4777,8 @@ async function saveProfileToClerk() {
           height: profile.height,
           dueMonth: profile.dueMonth,
           billingEmails: profile.billingEmails,
-          currency: profile.currency || ''
+          currency: profile.currency || '',
+          avoid: profile.avoid || []
         }
       }
     });
@@ -4789,8 +4795,10 @@ async function loadProfileFromClerk() {
     if (!saved || !saved.gender) return false;
     // Restore all profile fields
     Object.assign(profile, saved);
+    if (!Array.isArray(profile.avoid)) profile.avoid = [];
     if (migrateLegacyBody()) saveProfileToClerk();
     applyDefaultCurrency();
+    seedAlwaysAvoid();
     return true;
   } catch(e) {
     return false;
@@ -5060,7 +5068,7 @@ function clearPersonalState() {
   Object.assign(profile, {
     gender: '', body: '', colourMethod: '', colourTone: '', colourSeason: '',
     vibes: [], muses: [], retailers: [], sizeSystem: 'US', size: '', location: '', height: '',
-    dueMonth: '', billingEmails: '', currency: ''
+    dueMonth: '', billingEmails: '', currency: '', avoid: []
   });
 
   Object.assign(session, {
@@ -5078,6 +5086,7 @@ function clearPersonalState() {
   wishlistSearches = [];
   styleMemory = { likes: [], dislikes: [], ready: false };
   watchEmailsOn = true; watchReady = false; memberLoadedFor = '';
+  avoidSeededFor = '';
   shoppingGuide = null;
   guideLoading = false;
 
@@ -5145,16 +5154,102 @@ function toggleLocal() {
   document.getElementById('localToggle').classList.toggle('on', session.localOnly);
 }
 function addExclusion() {
-  const i = document.getElementById('exclusionInput'), t = i.value.trim();
+  const i = document.getElementById('exclusionInput'), t = i.value.trim().slice(0, 60);
   if (!t || session.exclusions.includes(t)) { i.value = ''; return; }
   session.exclusions.push(t); renderExclusions(); i.value = '';
 }
 function quickExcl(v) { if (!session.exclusions.includes(v)) { session.exclusions.push(v); renderExclusions(); } }
 function removeExclusion(i) { session.exclusions.splice(i, 1); renderExclusions(); }
+
+/* ── Always avoid (5 Dec 2026) ───────────────────────────────────────────────
+   "Things to avoid" on the search form lasts for the visit.  "Always avoid"
+   is a standing list on the profile (profile.avoid, saved with it), put onto
+   the search form at the start of every visit, so every search leaves those
+   things out.  On the form they carry an "Always" mark; × skips one for this
+   visit only.  Anything added for a single search gets "Always avoid?" —
+   one tap moves it onto the standing list.  The list itself is managed on
+   the Profile, under Style profile.  Signed-in people only: guests have
+   nowhere to keep it. */
+const AVOID_QUICK = ['Floral prints', 'Stripes', 'Black', 'White', 'Sequins', 'Sheer fabrics', 'Bright colours', 'Crop tops', 'Miniskirts'];
+const AVOID_MAX = 20;
+let avoidSeededFor = '';
+const signedIn = () => !!(clerkInstance && clerkInstance.user);
+const sameText = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+const isAlwaysAvoided = t => (profile.avoid || []).some(a => sameText(a, t));
+
+function seedAlwaysAvoid() {
+  const uid = signedIn() ? clerkInstance.user.id : '';
+  if (!uid || avoidSeededFor === uid) return;
+  avoidSeededFor = uid;
+  (profile.avoid || []).forEach(a => { if (!session.exclusions.some(e => sameText(e, a))) session.exclusions.push(a); });
+  renderExclusions();
+}
+
+function alwaysAvoid(i) {
+  const t = session.exclusions[i];
+  if (!t || isAlwaysAvoided(t)) return;
+  if ((profile.avoid || []).length >= AVOID_MAX) { showToast('Your "Always avoid" list is full — remove something on your Profile first.', 4500); return; }
+  profile.avoid = [...(profile.avoid || []), t];
+  saveProfileToClerk();
+  renderExclusions();
+  showToast('We\'ll leave out ' + t.toLowerCase() + ' from now on.  Change this any time on your Profile.', 4000);
+}
+
 function renderExclusions() {
-  document.getElementById('exclusionTags').innerHTML = session.exclusions.map((e, i) =>
-    `<div class="excl-tag">${e}<button onclick="removeExclusion(${i})">×</button></div>`
-  ).join('');
+  const el = document.getElementById('exclusionTags');
+  if (!el) return;
+  el.innerHTML = session.exclusions.map((e, i) => {
+    const always = isAlwaysAvoided(e);
+    const mark = always
+      ? '<span class="excl-always" title="On your Always avoid list">Always</span>'
+      : (signedIn() ? '<button class="excl-make-always" onclick="alwaysAvoid(' + i + ')" title="Leave this out of every search">Always avoid?</button>' : '');
+    return '<div class="excl-tag' + (always ? ' is-always' : '') + '">' + esc(e) + mark +
+      '<button onclick="removeExclusion(' + i + ')" title="' + (always ? 'Skip for this visit' : 'Remove') + '" aria-label="Remove ' + esc(e) + '">×</button></div>';
+  }).join('');
+  const note = document.getElementById('exclusionAlwaysNote');
+  if (note) note.style.display = session.exclusions.some(isAlwaysAvoided) ? '' : 'none';
+}
+
+// Profile panel
+function renderProfileAvoid() {
+  const tags = document.getElementById('profileAvoidTags');
+  if (tags) tags.innerHTML = (profile.avoid || []).map((a, i) =>
+    `<span style="display:inline-flex;align-items:center;gap:6px;background:var(--linen);border:0.5px solid var(--dust);padding:4px 10px;font-size:12px;">
+      ${esc(a)} <button onclick="removeProfileAvoid(${i})" aria-label="Remove ${esc(a)}" style="background:none;border:none;cursor:pointer;color:var(--bark);font-size:14px;line-height:1;">×</button>
+    </span>`).join('') || '<span style="font-size:12px;color:var(--dust);">Nothing yet.</span>';
+  const quick = document.getElementById('profileAvoidQuickRow');
+  if (quick) quick.innerHTML = AVOID_QUICK.map((v, i) =>
+    `<button class="quick-chip${isAlwaysAvoided(v) ? ' selected' : ''}" aria-pressed="${isAlwaysAvoided(v)}" onclick="profileAvoidQuickAt(${i})">${esc(v)}</button>`).join('');
+}
+function addProfileAvoid() {
+  const input = document.getElementById('profileAvoidInput');
+  const val = input.value.trim().slice(0, 60);
+  input.value = '';
+  if (!val || isAlwaysAvoided(val)) return;
+  if (profile.avoid.length >= AVOID_MAX) { showToast('That\'s the most we can keep — remove one to add another.', 4000); return; }
+  profile.avoid.push(val);
+  renderProfileAvoid();
+}
+function removeProfileAvoid(i) { profile.avoid.splice(i, 1); renderProfileAvoid(); }
+function profileAvoidQuickAt(i) {
+  const v = AVOID_QUICK[i], at = profile.avoid.findIndex(a => sameText(a, v));
+  if (at > -1) profile.avoid.splice(at, 1);
+  else if (profile.avoid.length < AVOID_MAX) profile.avoid.push(v);
+  renderProfileAvoid();
+}
+// After the Profile list is saved, bring the search form into line with it.
+function syncAvoidToSearch(before) {
+  (profile.avoid || []).forEach(a => { if (!session.exclusions.some(e => sameText(e, a))) session.exclusions.push(a); });
+  (before || []).forEach(b => {
+    if (!isAlwaysAvoided(b)) session.exclusions = session.exclusions.filter(e => !sameText(e, b));
+  });
+  renderExclusions();
+}
+function renderAvoidRow() {
+  const row = document.getElementById('profileAvoidRow'), val = document.getElementById('profileAvoid');
+  if (!row || !val) return;
+  row.style.display = signedIn() ? '' : 'none';
+  val.textContent = (profile.avoid || []).length ? profile.avoid.join(', ') : 'Nothing yet';
 }
 
 /* ── Feedback ── */
@@ -9744,6 +9839,7 @@ function openProfile() {
 
   // Favourite retailers
   document.getElementById('profileRetailers').textContent = profile.retailers.length ? profile.retailers.join(', ') : '—';
+  renderAvoidRow();
 
   // Size
   document.getElementById('profileSize').textContent = profile.size || '—';
@@ -9770,6 +9866,7 @@ function editProfileField(field) {
   if (profileListBefore) {
     if (profileEditField === 'muses') profile.muses = profileListBefore;
     if (profileEditField === 'retailers') profile.retailers = profileListBefore;
+    if (profileEditField === 'avoid') profile.avoid = profileListBefore;
     profileListBefore = null;
   }
   profileEditField = field;
@@ -9879,6 +9976,21 @@ function editProfileField(field) {
       <p style="font-size:12px;color:var(--charcoal);margin:0.75rem 0 0.6rem;">Type any shop or website, or tap a suggestion to add it — tap again to remove it.  This is a starting point, not a limit — we'll still surface other well-matched brands too.</p>
       <div class="quick-row" id="profileRetailerQuickRow"></div>`;
     renderProfileRetailers();
+
+  } else if (field === 'avoid') {
+    heading.textContent = 'Always avoid';
+    if (!Array.isArray(profile.avoid)) profile.avoid = [];
+    profileListBefore = [...profile.avoid];
+    body.innerHTML = `
+      <p style="font-size:12px;color:var(--charcoal);margin:0 0 0.9rem;line-height:1.7;">Anything here is left out of every search — colours, prints, fabrics, cuts, anything.  For a one-off, use "Things to avoid" on the search instead.</p>
+      <div id="profileAvoidTags" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:1rem;"></div>
+      <div style="display:flex;gap:8px;">
+        <input class="text-input" type="text" id="profileAvoidInput" maxlength="60" placeholder="e.g. sequins, polyester, cropped tops…" style="flex:1;" onkeydown="if(event.key==='Enter')addProfileAvoid()" />
+        <button class="btn-add" onclick="addProfileAvoid()">Add</button>
+      </div>
+      <p style="font-size:12px;color:var(--charcoal);margin:0.75rem 0 0.6rem;">Or tap to add — tap again to remove.</p>
+      <div class="quick-row" id="profileAvoidQuickRow"></div>`;
+    renderProfileAvoid();
 
   } else if (field === 'sizing') {
     heading.textContent = 'Change size & location';
@@ -10062,6 +10174,11 @@ function saveProfileEdit() {
     const typed = document.getElementById('profileRetailerInput');
     if (typed && typed.value.trim()) addProfileRetailer();
 
+  } else if (profileEditField === 'avoid') {
+    const typed = document.getElementById('profileAvoidInput');
+    if (typed && typed.value.trim()) addProfileAvoid();
+    syncAvoidToSearch(profileListBefore);
+
   } else if (profileEditField === 'due') {
     const sel = document.getElementById('profileDueMonthInput');
     if (sel) profile.dueMonth = sel.value || '';
@@ -10086,6 +10203,7 @@ function cancelProfileEdit() {
   if (profileListBefore) {
     if (profileEditField === 'muses') profile.muses = profileListBefore;
     if (profileEditField === 'retailers') profile.retailers = profileListBefore;
+    if (profileEditField === 'avoid') profile.avoid = profileListBefore;
   }
   profileListBefore = null;
   closeProfileEdit();
@@ -10784,6 +10902,13 @@ async function joinWaitlist() {
         <button class="profile-row-action" onclick="editProfileField('retailers')">Edit</button>
       </div>
 
+      <!-- Always avoid (5 Dec 2026): left out of every search. -->
+      <div class="profile-row" id="profileAvoidRow" style="display:none;">
+        <div class="profile-row-label">Always avoid</div>
+        <div class="profile-row-value" id="profileAvoid">—</div>
+        <button class="profile-row-action" onclick="editProfileField('avoid')">Edit</button>
+      </div>
+
       <!-- Style memory: the 👍 / 👎 they've given, kept between visits
            (api/style.js). Signed in, with the database connected. -->
       <div class="profile-row" id="profileMemoryRow" style="display:none;">
@@ -11314,7 +11439,7 @@ async function joinWaitlist() {
 
       <div class="privacy-section">
         <div class="privacy-heading">Does Prêt-à-Fit remember what I like?</div>
-        <p class="editorial-p">If you're signed in, yes. Every time you tap 👍 or 👎 on a result, we remember that piece — its name, the shop and the colour — and lean your later searches towards similar styles, cuts and colours, and away from what you passed on. It's a nudge, not a rule: we won't keep showing you the same pieces, and your profile and what you ask for always come first. We keep your 25 most recent of each. You can see them all on your Profile under "Pieces you've rated", remove any you've changed your mind about, or forget them all at once. Nobody but you can see them.</p>
+        <p class="editorial-p">If you're signed in, yes. Every time you tap 👍 or 👎 on a result, we remember that piece — its name, the shop and the colour — and lean your later searches towards similar styles, cuts and colours, and away from what you passed on. It's a nudge, not a rule: we won't keep showing you the same pieces, and your profile and what you ask for always come first. We keep your 25 most recent of each. You can see them all on your Profile under "Pieces you've rated", remove any you've changed your mind about, or forget them all at once. Nobody but you can see them.  And if there's something you never want to see — sequins, crop tops, a colour you can't stand — add it to "Always avoid" on your Profile, or tap "Always avoid?" next to it on the search form, and every search will leave it out.</p>
       </div>
 
       <div class="privacy-section">
