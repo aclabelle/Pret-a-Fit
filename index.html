@@ -2688,7 +2688,7 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
               <span class="quiz-opt-dot"></span>Stomach and midsection
             </button>
             <button class="quiz-opt" data-q="3" data-v="bust-shoulders" onclick="selectQuizOpt(this,3)">
-              <span class="quiz-opt-dot"></span>Bust and upper body
+              <span class="quiz-opt-dot"></span><span id="quizUpperBodyLabel">Bust and upper body</span>
             </button>
             <button class="quiz-opt" data-q="3" data-v="evenly" onclick="selectQuizOpt(this,3)">
               <span class="quiz-opt-dot"></span>Fairly evenly — no single area
@@ -4111,9 +4111,32 @@ const bodyTypes = {
     { value: 'pear', name: 'Pear', desc: 'Fuller through the hips' },
     { value: 'rectangle', name: 'Rectangle', desc: 'Straight, even proportions' },
     { value: 'athletic', name: 'Athletic', desc: 'Broad shoulders, tapered waist' },
-    { value: 'inverted triangle', name: 'Inv. Triangle', desc: 'Broader shoulders' }
+    { value: 'inverted triangle', name: 'Inv. Triangle', desc: 'Broader shoulders' },
+    // Added 5 Dec 2026: there was no option for a fuller midsection.
+    { value: 'oval', name: 'Oval', desc: 'Fuller through the midsection' }
   ]
 };
+
+/* Each gender's own shapes (5 Dec 2026).  The question quiz, the camera and
+   the photo upload used to offer one list — the women's shapes plus
+   "athletic" — to everyone, so men were told they were "Apple".  They now
+   offer only the shapes on that person's own list, and anything from another
+   list (from an older answer, a change of gender on the Profile, or the AI
+   straying) is moved to the nearest shape on theirs. */
+function bodyShapeList() { return bodyTypes[profile.gender] || bodyTypes.women; }
+function bodyShapesAllowed() { return bodyShapeList().map(t => t.value); }
+function bodyShapeChoicesText() { return bodyShapeList().map(t => '- ' + t.value + ' (' + t.desc.toLowerCase() + ')').join('\n'); }
+const NEAREST_SHAPE = {
+  men:          { apple: 'oval', pear: 'triangle', hourglass: 'athletic', 'inverted triangle': 'athletic' },
+  women:        { oval: 'apple', triangle: 'pear', athletic: 'inverted triangle', lean: 'rectangle' },
+  'non-binary': { apple: 'oval', triangle: 'pear', lean: 'rectangle' }
+};
+function fitShapeToGender(shape) {
+  const key = String(shape || '').toLowerCase().trim().replace(/[-_]+/g, ' ');
+  if (!key || bodyShapesAllowed().includes(key)) return key;
+  const near = (NEAREST_SHAPE[profile.gender] || NEAREST_SHAPE.women)[key];
+  return near || key;
+}
 
 /* People who chose "Petite" before it stopped being a body type. What they
    told us was really about height, so keep that — as the shorter height band,
@@ -4132,6 +4155,12 @@ function migrateLegacyBody() {
     profile.body = 'lean';
     if (!profile.height) profile.height = 'taller';
     return true;
+  }
+  // A shape from another gender's list (e.g. a man saved as "apple" before
+  // 5 Dec 2026): move it to the nearest one on theirs.
+  if (profile.body && profile.body !== 'petite') {
+    const fitted = fitShapeToGender(profile.body);
+    if (fitted !== profile.body && bodyShapesAllowed().includes(fitted)) { profile.body = fitted; return true; }
   }
   return false;
 }
@@ -8133,7 +8162,7 @@ function couldNotSeeYouText(reason, what) {
     "Nothing has been saved — please try again with a clear, well-lit photo of you.";
 }
 
-var BODY_SHAPES_ALLOWED = ['hourglass', 'pear', 'apple', 'rectangle', 'inverted triangle', 'athletic', 'petite'];
+// Body shapes are checked against the person's own list: bodyShapesAllowed().
 var PALETTES_ALLOWED = ['cool', 'warm', 'neutral', 'deep'];
 
 function uploadLooksBlank(b64, mediaType) {
@@ -8302,13 +8331,8 @@ async function analyseBodyCamera() {
 
 ${genderCtxCam}${NO_PERSON_BODY}
 
-Look at the proportions in this photo and identify the body shape from this list:
-- hourglass (balanced bust & hips, defined waist)
-- pear (hips fuller than shoulders)
-- apple (fuller through the midsection)
-- rectangle (shoulders, waist and hips roughly aligned)
-- inverted triangle (broader shoulders, narrower hips)
-- athletic (broader shoulders, tapered waist)
+Look at the proportions in this photo and identify the body shape from this list, and only this list:
+${bodyShapeChoicesText()}
 
 Write the description with genuine warmth. Celebrate what is lovely about this shape. Keep it to 2 sentences. Never use clinical or negative language.
 
@@ -8323,7 +8347,9 @@ Respond ONLY with valid JSON:
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'API error ' + response.status);
-    const answer = readPhotoAnswer(parseQuizJSON(data.result), 'bodyShape', BODY_SHAPES_ALLOWED);
+    const parsedShape = parseQuizJSON(data.result);
+    if (parsedShape && parsedShape.bodyShape) parsedShape.bodyShape = fitShapeToGender(parsedShape.bodyShape);
+    const answer = readPhotoAnswer(parsedShape, 'bodyShape', bodyShapesAllowed());
     if (!answer.ok) {
       quizResultBody = '';
       document.getElementById('bodyCameraResultType').textContent = "We couldn't see you";
@@ -8397,6 +8423,9 @@ function showPhotoPaywall() {
   paywall.style.display = 'block';
 }
 function selectQuizMethod(method) {
+  // "Chest" for men (5 Dec 2026); the answer sent is the same either way.
+  const upper = document.getElementById('quizUpperBodyLabel');
+  if (upper) upper.textContent = profile.gender === 'men' ? 'Chest and upper body' : 'Bust and upper body';
   document.getElementById('quizMethodGrid').style.display = 'none';
   document.getElementById('quizPhotoPath').style.display = method === 'photo' ? 'block' : 'none';
   document.getElementById('quizQuestionsPath').style.display = method === 'questions' ? 'block' : 'none';
@@ -8477,13 +8506,8 @@ async function analysePhoto() {
 
 ${genderCtxPhoto}${NO_PERSON_BODY}
 
-Look at the proportions in this photo and identify the body shape from this list:
-- hourglass (balanced bust & hips, defined waist)
-- pear (hips fuller than shoulders)
-- apple (fuller through the midsection)
-- rectangle (shoulders, waist and hips roughly aligned)
-- inverted triangle (broader shoulders, narrower hips)
-- athletic (broader shoulders, tapered waist)
+Look at the proportions in this photo and identify the body shape from this list, and only this list:
+${bodyShapeChoicesText()}
 
 Write the description with genuine warmth. Celebrate what is lovely about this shape. Name a styling strength appropriate to the gender context above. Keep it to 2 sentences. Never use clinical or negative language.
 
@@ -8502,7 +8526,9 @@ Respond ONLY with valid JSON:
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'API error ' + response.status);
-    const answer = readPhotoAnswer(parseQuizJSON(data.result), 'bodyShape', BODY_SHAPES_ALLOWED);
+    const parsedShape = parseQuizJSON(data.result);
+    if (parsedShape && parsedShape.bodyShape) parsedShape.bodyShape = fitShapeToGender(parsedShape.bodyShape);
+    const answer = readPhotoAnswer(parsedShape, 'bodyShape', bodyShapesAllowed());
     if (!answer.ok) {
       quizResultBody = '';
       document.getElementById('photoResultType').textContent = "We couldn't see you";
@@ -8557,12 +8583,13 @@ Q1 — Shoulders vs hips: "${quizAnswers[1]}" (broader=shoulders wider, similar=
 Q2 — Waist definition: "${quizAnswers[2]}" (defined=clearly narrower, slight=gentle curve inward, straight=similar width throughout, fuller=fullest at the midsection)
 Q3 — Where weight is carried: "${quizAnswers[3]}" (hips-thighs, midsection, bust-shoulders, evenly distributed)
 
-Choose from: hourglass, pear, apple, rectangle, inverted triangle, athletic
+Choose one from this list, and only this list:
+${bodyShapeChoicesText()}
 
 Write the description with genuine warmth — every shape is beautiful. Celebrate what is lovely about this shape. Name a real styling strength that is appropriate for the gender context above. Keep it to 2 warm sentences. Never use clinical or negative language.
 
 Respond ONLY with valid JSON:
-{"bodyShape":"athletic","description":"Your broad shoulders and defined waist give you the kind of powerful, well-proportioned frame that tailoring was invented for. A fitted jacket needs almost nothing else — trousers with a slight taper and an open collar let your natural V-shape do all the work."}` ;
+{"bodyShape":"${bodyShapeList()[0].value}","description":"Your broad shoulders and defined waist give you the kind of powerful, well-proportioned frame that tailoring was invented for. A fitted jacket needs almost nothing else — trousers with a slight taper and an open collar let your natural V-shape do all the work."}` ;
 
   try {
     const response = await fetch('/api/search', {
@@ -8574,8 +8601,8 @@ Respond ONLY with valid JSON:
     if (!response.ok) throw new Error(data.error || 'API error ' + response.status);
     const result = parseQuizJSON(data.result);
     if (!result.bodyShape) throw new Error('Unexpected response format');
-    quizResultBody = result.bodyShape;
-    document.getElementById('questionsResultType').textContent = formatBodyName(result.bodyShape);
+    quizResultBody = fitShapeToGender(result.bodyShape);
+    document.getElementById('questionsResultType').textContent = formatBodyName(quizResultBody);
     document.getElementById('questionsResultDesc').textContent = result.description;
     document.getElementById('questionsResult').style.display = 'block';
     document.getElementById('quizContinueWrap').style.display = 'block';
@@ -8594,7 +8621,7 @@ function formatBodyName(val) {
   const names = {
     hourglass: 'Hourglass', pear: 'Pear', apple: 'Apple',
     rectangle: 'Rectangle', 'inverted triangle': 'Inverted Triangle',
-    athletic: 'Athletic', petite: 'Petite', lean: 'Lean'
+    athletic: 'Athletic', petite: 'Petite', lean: 'Lean', oval: 'Oval', triangle: 'Triangle'
   };
   return names[val] || val.charAt(0).toUpperCase() + val.slice(1);
 }
@@ -9996,6 +10023,7 @@ function updateProfileSizeOptions() {
 function saveProfileEdit() {
   if (profileEditField === 'gender') {
     if (profileTempValues.gender) profile.gender = profileTempValues.gender;
+    migrateLegacyBody();   // keep the body shape on the new gender's list
 
   } else if (profileEditField === 'billingEmails') {
     if (profileTempValues.billingEmails) profile.billingEmails = profileTempValues.billingEmails;
