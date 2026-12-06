@@ -3935,13 +3935,25 @@ function targetPregnancyWeeks() {
    maternity section — most of what works during pregnancy is ordinary
    clothing chosen well, and maternity ranges are often poor and overpriced
    precisely because they are a captive market. */
+/* Men and non-binary people can be pregnant too (checked 6 Dec 2026).  The
+   due month is offered to everyone; these lines adjust the advice:
+   "chest" rather than "bust", no assumption about bras, and permission to
+   use maternity ranges — which usually sit in womenswear — without the
+   rest of the search leaving the person's own department or style. */
+function pregnancyGenderLine() {
+  if (profile.gender === 'men') return ' The client shops menswear.  Maternity ranges usually sit in womenswear and are often styled in a feminine way: maternity pieces from a women\'s department are allowed for this client, but favour plain, neutral or menswear-leaning cuts, say plainly in whyItWorks when a piece comes from a maternity or women\'s range, and include ordinary menswear that works with a bump (relaxed fits, stretch or drawstring waists, longer tees and shirts, overshirts).  Everything else follows the usual department rule.';
+  if (profile.gender === 'non-binary') return ' Use gender-neutral language.  Maternity ranges are usually in womenswear and often styled in a feminine way: favour neutral cuts and plain styling where possible, and say plainly when a piece comes from a maternity range.';
+  return '';
+}
+const chestWord = () => profile.gender === 'women' ? 'bust' : 'chest';
+
 function pregnancyNote() {
   const current = pregnancyWeeks();
   if (current === null) return '';
 
   // Chosen by the person, never inferred from a date.
   if (session.wearWhen === 'after') {
-    return `POST-PARTUM: the client is pregnant (due ${dueMonthLabel()}) and is shopping for after the birth, which they have told us themselves. Recommend pieces for a recently post-partum body: a soft, still-changing middle, a different bust, and clothes that have to be lived in rather than admired. Prioritise forgiving waists that are not tight, stretch and soft fabrics, layers, front openings and anything that allows feeding access without making a feature of it. Sizing is uncertain at this point, so favour pieces with give and say so in sizeNote. Do not recommend anything requiring a precise fit, and do not assume a timeline for a body changing back — never refer to "getting your body back", bouncing back, or losing weight. Do not mention the baby's clothing or equipment. Recommend a mix of nursing-specific and ordinary pieces that happen to work, saying which is which.`;
+    return `POST-PARTUM: the client is pregnant (due ${dueMonthLabel()}) and is shopping for after the birth, which they have told us themselves. Recommend pieces for a recently post-partum body: a soft, still-changing middle, a different ${chestWord()}, and clothes that have to be lived in rather than admired. Prioritise forgiving waists that are not tight, stretch and soft fabrics, layers, front openings and anything that allows feeding access without making a feature of it. Sizing is uncertain at this point, so favour pieces with give and say so in sizeNote. Do not recommend anything requiring a precise fit, and do not assume a timeline for a body changing back — never refer to "getting your body back", bouncing back, or losing weight. Do not mention the baby's clothing or equipment. Recommend a mix of nursing-specific and ordinary pieces that happen to work, saying which is which.${pregnancyGenderLine()}`;
   }
 
   const w = targetPregnancyWeeks();
@@ -3959,13 +3971,13 @@ function pregnancyNote() {
     ? ' They are buying ahead, so judge fit at that later stage rather than today — the piece has to work when it is worn, not when it is bought.'
     : '';
 
-  const shared = ' Recommend a mix: pieces from maternity ranges where they are genuinely better, and ordinary clothing that accommodates a bump, saying which is which. Do not restrict the search to maternity sections. Never comment on the client\'s body, weight or size, and do not assume they want to conceal the bump — judge every garment on fit, comfort and whether it will still work in a month. In sizeNote, say how the piece is likely to fit as the bump grows, and note that maternity sizing normally follows the pre-pregnancy size.';
+  const shared = ' Recommend a mix: pieces from maternity ranges where they are genuinely better, and ordinary clothing that accommodates a bump, saying which is which. Do not restrict the search to maternity sections. Never comment on the client\'s body, weight or size, and do not assume they want to conceal the bump — judge every garment on fit, comfort and whether it will still work in a month. In sizeNote, say how the piece is likely to fit as the bump grows, and note that maternity sizing normally follows the pre-pregnancy size.' + pregnancyGenderLine();
 
   if (w < 13) {
-    return `PREGNANCY: ${subject}. Nothing is visible yet, but comfort has already changed — waistbands, bust size and bloating. Prioritise forgiving or elasticated waists, stretch fabrics, softer bras, and pieces that will still fit in three months. Avoid rigid waistbands, anything that depends on tailoring to an exact fit, and pieces that will be unwearable by the second trimester.${ahead}${shared}`;
+    return `PREGNANCY: ${subject}. Nothing is visible yet, but comfort has already changed — waistbands, ${chestWord()} size and bloating. Prioritise forgiving or elasticated waists, stretch fabrics, ${profile.gender === 'women' ? 'softer bras' : 'soft, non-restrictive layers next to the skin'}, and pieces that will still fit in three months. Avoid rigid waistbands, anything that depends on tailoring to an exact fit, and pieces that will be unwearable by the second trimester.${ahead}${shared}`;
   }
   if (w < 28) {
-    return `PREGNANCY: ${subject}, with a visible and growing bump. Prioritise empire and under-bust seams, wrap and A-line shapes, side ruching, stretch jersey, and tops cut long enough to stay covering the bump as it grows. Avoid rigid waistbands, fitted shirts that will gape at the bust, and anything that fits only this month.${ahead}${shared}`;
+    return `PREGNANCY: ${subject}, with a visible and growing bump. Prioritise ${profile.gender === 'women' ? 'empire and under-bust seams' : 'empire or raised-waist seams'}, wrap and A-line shapes, side ruching, stretch jersey, and tops cut long enough to stay covering the bump as it grows. Avoid rigid waistbands, fitted shirts that will gape at the ${chestWord()}, and anything that fits only this month.${ahead}${shared}`;
   }
   return `PREGNANCY: ${subject}, in the final stretch. Comfort, ease of dressing and temperature matter more than anything else now. Prioritise full panels or soft wide waistbands, stretch, dresses over separates, wide necklines, and shoes that need no bending to put on. Remember that hems ride up at the front over a bump, so say where things will actually land. Favour pieces that will still be wearable immediately afterwards. Avoid back zips, rigid waists, anything that must be stepped into carefully, and heels.${ahead}${shared}`;
 }
@@ -7594,7 +7606,9 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
             colours: currentBatch.map(i => i.colour || ''),
             // so the server's second opinion can spot a men's piece in a
             // women's search, and the reverse (28 Nov 2026)
-            gender: profile.gender || ''
+            // …except for a pregnant man, whose maternity pieces would
+            // otherwise be removed as "women's" (6 Dec 2026).
+            gender: (profile.gender === 'men' && pregnancyWeeks() !== null) ? '' : (profile.gender || '')
           })
         });
         checkData = await checkRes.json();
