@@ -1534,6 +1534,10 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   font-weight: 400;
   margin-bottom: 6px;
 }
+/* Palette colours under a quiz result.  Until 8 Dec 2026 these had no
+   styles, so the empty spans never showed. */
+.colour-swatch-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.colour-swatch { display: inline-block; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.12); }
 .quiz-result-desc {
   font-size: 13px;
   color: var(--charcoal);
@@ -2888,27 +2892,39 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
     <div class="choice-grid" style="grid-template-columns:1fr;">
 
       <div class="choice-card" id="toneCardWarm" onclick="selectColourToneCard('warm',this)">
-        <div class="choice-card-label">Golden &amp; sun-kissed</div>
-        <div class="choice-card-title">Warm tones</div>
-        <div class="choice-card-desc">Your complexion has golden, peachy, or olive undertones. Earthy colours — camel, rust, warm whites, olive, and gold — all feel natural on you.</div>
+        <div class="choice-card-label">Golden &amp; warm</div>
+        <div class="choice-card-title">Warm undertones</div>
+        <div class="choice-card-desc">Your skin has golden, peachy or yellow undertones and turns golden in the sun. Camel, rust, terracotta, coral, warm whites and gold jewellery feel natural on you.</div>
       </div>
 
       <div class="choice-card" id="toneCardCool" onclick="selectColourToneCard('cool',this)">
-        <div class="choice-card-label">Rosy &amp; porcelain</div>
-        <div class="choice-card-title">Cool tones</div>
-        <div class="choice-card-desc">Your complexion has pink, rosy, or bluish undertones. Jewel tones — navy, emerald, berry, icy pastels, and silver — feel effortless on you.</div>
+        <div class="choice-card-label">Rosy &amp; cool</div>
+        <div class="choice-card-title">Cool undertones</div>
+        <div class="choice-card-desc">Your skin has pink, red or bluish undertones. Jewel tones — navy, emerald, berry — icy shades, crisp white and silver jewellery feel effortless on you.</div>
       </div>
 
       <div class="choice-card" id="toneCardNeutral" onclick="selectColourToneCard('neutral',this)">
         <div class="choice-card-label">Balanced &amp; versatile</div>
-        <div class="choice-card-title">Neutral — balanced</div>
+        <div class="choice-card-title">Neutral undertones</div>
         <div class="choice-card-desc">You sit between warm and cool — a rare gift. Soft neutrals, blush, sage, dusty rose, and warm greys all work on you, as do both gold and silver.</div>
       </div>
 
-      <div class="choice-card" id="toneCardDeep" onclick="selectColourToneCard('deep',this)">
-        <div class="choice-card-label">Rich &amp; saturated</div>
-        <div class="choice-card-title">Deep &amp; rich</div>
-        <div class="choice-card-desc">Your complexion has depth and richness. Deep jewel tones, bold earth tones, and high-contrast combinations look striking and polished on you.</div>
+      <div class="choice-card" id="toneCardOlive" onclick="selectColourToneCard('olive',this)">
+        <div class="choice-card-label">Olive &amp; muted</div>
+        <div class="choice-card-title">Olive undertones</div>
+        <div class="choice-card-desc">Your skin has a soft green or grey-beige cast, and pastels can make you look tired. Olive, teal, forest green, mustard, burgundy and cream make you glow, with gold or bronze.</div>
+      </div>
+
+      <div class="choice-card" id="toneCardDeepWarm" onclick="selectColourToneCard('deepwarm',this)">
+        <div class="choice-card-label">Deep &amp; golden</div>
+        <div class="choice-card-title">Deep skin, warm undertones</div>
+        <div class="choice-card-desc">Rich, deep skin with golden, bronze or red-brown warmth. Tomato red, burnt orange, marigold, emerald, chocolate and cream look striking on you, with gold jewellery.</div>
+      </div>
+
+      <div class="choice-card" id="toneCardDeepCool" onclick="selectColourToneCard('deepcool',this)">
+        <div class="choice-card-label">Deep &amp; jewel-toned</div>
+        <div class="choice-card-title">Deep skin, cool undertones</div>
+        <div class="choice-card-desc">Rich, deep skin with cool, blue-red or plum undertones. Cobalt, fuchsia, emerald, royal purple, icy white and true black look stunning on you, with silver jewellery.</div>
       </div>
 
       <div class="choice-card" id="toneCardUnsure" onclick="selectColourToneCard('unsure',this)">
@@ -3067,22 +3083,25 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
 
         <div class="quiz-q">
           <div class="quiz-q-label">Question 1 of 5</div>
-          <div class="quiz-q-text">What is your natural skin tone?</div>
+          <div class="quiz-q-text">How would you describe your natural skin tone?</div>
           <div class="quiz-opts">
-            <button class="quiz-opt" data-q="c1" data-v="fair" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Fair — I burn easily, rarely tan</button>
-            <button class="quiz-opt" data-q="c1" data-v="light" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Light — I tan slowly with some effort</button>
-            <button class="quiz-opt" data-q="c1" data-v="medium" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Medium — I tan fairly easily</button>
-            <button class="quiz-opt" data-q="c1" data-v="deep" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Deep — rich, dark skin that rarely burns</button>
+            <button class="quiz-opt" data-q="c1" data-v="fair" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Fair — very light, burns easily</button>
+            <button class="quiz-opt" data-q="c1" data-v="light" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Light — tans slowly</button>
+            <button class="quiz-opt" data-q="c1" data-v="medium" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Medium — light brown, beige or olive-beige</button>
+            <button class="quiz-opt" data-q="c1" data-v="mediumdeep" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Medium-deep — tan or brown, rarely burns</button>
+            <button class="quiz-opt" data-q="c1" data-v="deep" onclick="selectColourOpt(this,'c1')"><span class="quiz-opt-dot"></span>Deep — rich dark brown to ebony</button>
           </div>
         </div>
 
         <div class="quiz-q">
           <div class="quiz-q-label">Question 2 of 5</div>
-          <div class="quiz-q-text">Look at the underside of your wrist in natural light. What colour are your veins?</div>
+          <div class="quiz-q-text">In daylight, with no makeup, what is the underlying tone of your skin?</div>
+          <div class="quiz-q-note" style="font-size:12px;color:var(--dust);line-height:1.6;margin:-2px 0 10px;">Look at your jawline or neck by a window, not under indoor lights.</div>
           <div class="quiz-opts">
-            <button class="quiz-opt" data-q="c2" data-v="blue-purple" onclick="selectColourOpt(this,'c2')"><span class="quiz-opt-dot"></span>Blue or purple</button>
-            <button class="quiz-opt" data-q="c2" data-v="green" onclick="selectColourOpt(this,'c2')"><span class="quiz-opt-dot"></span>Green or olive</button>
-            <button class="quiz-opt" data-q="c2" data-v="mix" onclick="selectColourOpt(this,'c2')"><span class="quiz-opt-dot"></span>A mix of both — hard to tell</button>
+            <button class="quiz-opt" data-q="c2" data-v="golden" onclick="selectColourOpt(this,'c2')"><span class="quiz-opt-dot"></span>Golden, yellow, peachy or bronze</button>
+            <button class="quiz-opt" data-q="c2" data-v="pink" onclick="selectColourOpt(this,'c2')"><span class="quiz-opt-dot"></span>Pink, red or rosy — or a blue, plum or blue-black sheen</button>
+            <button class="quiz-opt" data-q="c2" data-v="olive" onclick="selectColourOpt(this,'c2')"><span class="quiz-opt-dot"></span>Greenish, grey-beige or olive</button>
+            <button class="quiz-opt" data-q="c2" data-v="mix" onclick="selectColourOpt(this,'c2')"><span class="quiz-opt-dot"></span>A mix — hard to say</button>
           </div>
         </div>
 
@@ -3091,29 +3110,31 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
           <div class="quiz-q-text">Which metals tend to suit you better?</div>
           <div class="quiz-opts">
             <button class="quiz-opt" data-q="c3" data-v="silver" onclick="selectColourOpt(this,'c3')"><span class="quiz-opt-dot"></span>Silver and white gold feel most natural on me</button>
-            <button class="quiz-opt" data-q="c3" data-v="gold" onclick="selectColourOpt(this,'c3')"><span class="quiz-opt-dot"></span>Gold and rose gold feel most natural on me</button>
+            <button class="quiz-opt" data-q="c3" data-v="gold" onclick="selectColourOpt(this,'c3')"><span class="quiz-opt-dot"></span>Gold, rose gold or bronze feel most natural on me</button>
             <button class="quiz-opt" data-q="c3" data-v="both" onclick="selectColourOpt(this,'c3')"><span class="quiz-opt-dot"></span>Both suit me equally well</button>
           </div>
         </div>
 
         <div class="quiz-q">
           <div class="quiz-q-label">Question 4 of 5</div>
-          <div class="quiz-q-text">What is your natural hair colour (or closest to it)?</div>
+          <div class="quiz-q-text">Which looks better close to your face?</div>
           <div class="quiz-opts">
-            <button class="quiz-opt" data-q="c4" data-v="platinum-ash" onclick="selectColourOpt(this,'c4')"><span class="quiz-opt-dot"></span>Platinum, ash blonde, or cool brown</button>
-            <button class="quiz-opt" data-q="c4" data-v="golden-red" onclick="selectColourOpt(this,'c4')"><span class="quiz-opt-dot"></span>Golden blonde, strawberry, auburn, or warm brown</button>
-            <button class="quiz-opt" data-q="c4" data-v="dark-brown" onclick="selectColourOpt(this,'c4')"><span class="quiz-opt-dot"></span>Dark brown — rich and warm</button>
-            <button class="quiz-opt" data-q="c4" data-v="black" onclick="selectColourOpt(this,'c4')"><span class="quiz-opt-dot"></span>Black — very deep, possibly with a blue sheen</button>
+            <button class="quiz-opt" data-q="c4" data-v="white" onclick="selectColourOpt(this,'c4')"><span class="quiz-opt-dot"></span>Crisp, bright white</button>
+            <button class="quiz-opt" data-q="c4" data-v="cream" onclick="selectColourOpt(this,'c4')"><span class="quiz-opt-dot"></span>Soft cream or ivory</button>
+            <button class="quiz-opt" data-q="c4" data-v="both" onclick="selectColourOpt(this,'c4')"><span class="quiz-opt-dot"></span>Both look good</button>
+            <button class="quiz-opt" data-q="c4" data-v="unsure" onclick="selectColourOpt(this,'c4')"><span class="quiz-opt-dot"></span>I honestly can't tell</button>
           </div>
         </div>
 
         <div class="quiz-q">
           <div class="quiz-q-label">Question 5 of 5</div>
-          <div class="quiz-q-text">When you wear bright white close to your face, how does it look?</div>
+          <div class="quiz-q-text">What is your natural hair colour (or closest to it)?</div>
           <div class="quiz-opts">
-            <button class="quiz-opt" data-q="c5" data-v="harsh" onclick="selectColourOpt(this,'c5')"><span class="quiz-opt-dot"></span>Harsh — it washes me out or makes me look tired</button>
-            <button class="quiz-opt" data-q="c5" data-v="fine" onclick="selectColourOpt(this,'c5')"><span class="quiz-opt-dot"></span>Fine — it looks clean and fresh on me</button>
-            <button class="quiz-opt" data-q="c5" data-v="unsure" onclick="selectColourOpt(this,'c5')"><span class="quiz-opt-dot"></span>I honestly can't tell the difference</button>
+            <button class="quiz-opt" data-q="c5" data-v="ash" onclick="selectColourOpt(this,'c5')"><span class="quiz-opt-dot"></span>Platinum, ash blonde or ash brown</button>
+            <button class="quiz-opt" data-q="c5" data-v="golden" onclick="selectColourOpt(this,'c5')"><span class="quiz-opt-dot"></span>Golden blonde, red, auburn or golden brown</button>
+            <button class="quiz-opt" data-q="c5" data-v="darkbrown" onclick="selectColourOpt(this,'c5')"><span class="quiz-opt-dot"></span>Dark brown</button>
+            <button class="quiz-opt" data-q="c5" data-v="black" onclick="selectColourOpt(this,'c5')"><span class="quiz-opt-dot"></span>Black or very dark brown</button>
+            <button class="quiz-opt" data-q="c5" data-v="grey" onclick="selectColourOpt(this,'c5')"><span class="quiz-opt-dot"></span>Grey, silver or white</button>
           </div>
         </div>
 
@@ -5573,7 +5594,7 @@ async function analyseShopLookForNudge(b64, mediaType) {
 
   try {
     const bodyNote = profile.body ? `Body type: ${profile.body}.` : '';
-    const colourNote = profile.colourTone ? `Colour palette: ${profile.colourTone} tones${profile.colourSeason ? ' (' + profile.colourSeason + ')' : ''}.` : '';
+    const colourNote = colourPromptLine();
 
     const res = await fetch('/api/search', {
       method: 'POST',
@@ -5587,7 +5608,7 @@ User profile:
 
 First, describe the main piece(s) someone would want to shop from this photo${session.shopLookFocus ? ` — they said they're interested in: "${session.shopLookFocus.replace(/"/g, "'")}"` : ''}, in one plain line of at most 30 words: the type of item, colour, material, and the distinctive details that would let a shop assistant find the same piece.  Name a brand only if a visible logo or an unmistakable signature design shows it; otherwise don't guess one.  If no clothing, shoes, bags or jewellery are visible, set description to "".
 
-Then, in 1-2 sentences, honestly assess: does this style (silhouette, cut, colour palette) generally flatter a ${profile.body || 'typical'} body type with ${profile.colourTone || 'neutral'} colour tones?
+Then, in 1-2 sentences, honestly assess: does this style (silhouette, cut, colour palette) generally flatter a ${profile.body || 'typical'} body type with ${colourShortName() || 'neutral'} colouring?
 
 Respond ONLY with a JSON object:
 {"description": "One line describing the piece", "flattering": true/false, "concern": "Brief honest reason if not flattering (max 20 words)", "alternative": "What to look for instead (max 15 words)"}
@@ -5756,9 +5777,8 @@ function buildFitCheckPrompt() {
     ? `Body type: ${profile.body}.`
     : 'Body type: not provided — base your fit comments on general proportion advice and say plainly that a body type would sharpen the answer.';
   const heightLine = heightNote() + (pregnancyNote() ? '\n' + pregnancyNote() : '');
-  const colourLine = profile.colourTone
-    ? `Colour palette: ${profile.colourTone} tones${profile.colourSeason ? ' (' + profile.colourSeason + ')' : ''}.`
-    : 'Colour palette: not provided — comment on the colour in general terms and say plainly that a colour analysis would sharpen the answer.';
+  const colourLine = colourPromptLine()
+    || 'Colour palette: not provided — comment on the colour in general terms and say plainly that a colour analysis would sharpen the answer.';
 
   const notes = joinNotes(
     profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '',
@@ -5982,7 +6002,7 @@ function buildPhotoSearchPrompt(count, exclude=[]) {
   const vibeNote = profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '';
   const museNote = profile.muses.length ? `Style muses: ${profile.muses.join(', ')}.` : '';
   const retailerNote = profile.retailers.length ? `User's favourite retailers/websites: ${profile.retailers.join(', ')}. Feel free to include items from these where a good match exists, but do NOT limit results to only these — include other well-matched retailers too so the user discovers new brands.` : '';
-  const colourNote = profile.colourTone ? `Colour palette: ${profile.colourTone} tones${profile.colourSeason ? ' (' + profile.colourSeason + ')' : ''}.` : '';
+  const colourNote = colourPromptLine();
   const climateNote = session.climate ? `Climate: ${session.climate}.` : '';
   const exclNote = session.exclusions.length ? `Exclude: ${session.exclusions.join(', ')}.` : '';
   const localNote = session.localOnly ? 'Local retailers only.' : '';
@@ -6033,7 +6053,7 @@ function buildPairingPrompt(count, exclude=[]) {
   const vibeNote = profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '';
   const museNote = profile.muses.length ? `Style muses: ${profile.muses.join(', ')}.` : '';
   const retailerNote = profile.retailers.length ? `User's favourite retailers/websites: ${profile.retailers.join(', ')}. Feel free to include items from these where a good match exists, but do NOT limit results to only these.` : '';
-  const colourNote = profile.colourTone ? `Colour palette: ${profile.colourTone} tones${profile.colourSeason ? ' (' + profile.colourSeason + ')' : ''}.` : '';
+  const colourNote = colourPromptLine();
   const climateNote = session.climate ? `Climate: ${session.climate}.` : '';
   const exclNote = session.exclusions.length ? `Exclude: ${session.exclusions.join(', ')}.` : '';
   const localNote = session.localOnly ? 'Local retailers only.' : '';
@@ -6083,7 +6103,7 @@ function buildPrompt(count, exclude=[]) {
   const vibeNote = profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '';
   const museNote = profile.muses.length ? `Style muses: ${profile.muses.join(', ')}.` : '';
   const retailerNote = profile.retailers.length ? `User's favourite retailers/websites: ${profile.retailers.join(', ')}. Feel free to include items from these where a good match exists, but do NOT limit results to only these — include other well-matched retailers too so the user discovers new brands.` : '';
-  const colourNote = profile.colourTone ? `Colour palette: ${profile.colourTone} tones${profile.colourSeason ? ' (' + profile.colourSeason + ')' : ''}. Prioritise colours that suit this palette.` : '';
+  const colourNote = colourPromptLine('Prioritise colours that suit this palette.');
   const climateNote = session.climate ? `Climate: ${session.climate}.` : '';
   const exclNote = session.exclusions.length ? `Exclude: ${session.exclusions.join(', ')}.` : '';
   const localNote = session.localOnly ? 'Local retailers only.' : '';
@@ -6150,7 +6170,7 @@ function buildShopMorePrompt(count, exclude=[]) {
   const budget = priceMin || priceMax ? budgetLine() : `around the price of the piece they liked`;
   const vibeNote = profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '';
   const museNote = profile.muses.length ? `Style muses: ${profile.muses.join(', ')}.` : '';
-  const colourNote = profile.colourTone ? `Colour palette: ${profile.colourTone} tones${profile.colourSeason ? ' (' + profile.colourSeason + ')' : ''}. Prioritise colours that suit this palette.` : '';
+  const colourNote = colourPromptLine('Prioritise colours that suit this palette.');
   const exclNote = session.exclusions.length ? `Exclude: ${session.exclusions.join(', ')}.` : '';
   const excludeItems = `Do NOT include the piece itself${exclude.length ? ', or these already shown: ' + exclude.join(', ') : ''}.`;
   const notes = joinNotes(vibeNote, museNote, colourNote, exclNote, excludeItems);
@@ -8427,7 +8447,8 @@ function couldNotSeeYouText(reason, what) {
 }
 
 // Body shapes are checked against the person's own list: bodyShapesAllowed().
-var PALETTES_ALLOWED = ['cool', 'warm', 'neutral', 'deep'];
+// The palettes a photo can come back with — not the old 'deep' (see colourPalettes).
+var PALETTES_ALLOWED = ['cool', 'warm', 'neutral', 'olive', 'deepwarm', 'deepcool'];
 
 function uploadLooksBlank(b64, mediaType) {
   return new Promise(function (resolve) {
@@ -8440,6 +8461,24 @@ function uploadLooksBlank(b64, mediaType) {
 
 var NO_PERSON_BODY = '\n\nBefore anything else, check the photo.  If it does not clearly show a real person with most of their body visible — for example it is blank, black, very dark or blurred, shows an icon, a screen or an object, or shows only a face — do not guess a shape.  Respond instead with ONLY this JSON: {"noPerson":true,"reason":"One short, kind sentence saying what you can see and what would help."}';
 var NO_PERSON_COLOUR = ' Before anything else, check the photo.  If it does not clearly show a real person\'s face in reasonable light — for example it is blank, black, very dark or blurred, or shows an icon, a screen or an object — do not guess a palette.  Respond instead with ONLY this JSON: {"noPerson":true,"reason":"One short, kind sentence saying what you can see and what would help."}';
+
+/* How a photo becomes one of the six palettes (8 Dec 2026).  Undertone and
+   depth are judged separately, and the usual ways photos mislead are named:
+   warm indoor light, phone cameras that grey or brighten deep skin, and
+   treating dark skin or dark hair as a palette in itself. */
+var PALETTE_PHOTO_GUIDE = ' Judge two things separately.' +
+  ' First, DEPTH: is their skin deep (medium-deep brown to deep brown or ebony), or fair to medium?' +
+  ' Second, UNDERTONE, read at the jawline and neck rather than from shine or shadow: warm (golden, yellow, peachy, bronze), cool (pink, red, rosy, or a blue, plum or blue-black sheen on deep skin), olive (a green or grey-beige cast) or neutral (a balance).' +
+  ' Allow for the lighting: warm indoor light makes everyone look warmer, and phone cameras often make deep skin look greyer or lighter than it is.' +
+  ' Never decide undertone from skin depth, hair colour or apparent ethnicity — people of every skin depth can be warm, cool, neutral or olive.' +
+  ' Then choose exactly one palette:' +
+  ' cool = fair to medium skin, cool undertone.' +
+  ' warm = fair to medium skin, warm undertone.' +
+  ' neutral = fair to medium skin, balanced undertone.' +
+  ' olive = fair to medium-deep skin, olive undertone.' +
+  ' deepwarm = deep skin with warm or olive undertones — best in rich, saturated warm colour and gold.' +
+  ' deepcool = deep skin with cool undertones — best in bold, clear jewel tones, icy white and silver.' +
+  ' If the skin is deep and the undertone is genuinely balanced, choose whichever of deepwarm or deepcool the eyes and hair lean towards.';
 
 /* ── Body camera capture ── */
 let bodyCameraStream = null;
@@ -8933,32 +8972,101 @@ let cameraPhoto1Base64 = null;
 let cameraPhoto2Base64 = null;
 
 // Palette definitions — used to render swatches and enrich the search prompt
+/* Six palettes since 8 Dec 2026.  Undertone and depth are separate things:
+   deep skin can be warm or cool just like light skin, so "deep" is split into
+   deepwarm and deepcool, and olive (a green/grey-beige cast, common across
+   South Asian, Middle Eastern, Latin, Mediterranean and East Asian colouring)
+   is no longer folded into warm.  'deep' stays ONLY for profiles saved before
+   then — it still works everywhere, but isn't offered any more; the Profile
+   invites those people to pick deep & warm or deep & cool.
+   `prompt` is what every search, fit check and guide is told about the
+   palette — keep it concrete (colours to lean on, colours to keep away from
+   the face). */
 const colourPalettes = {
   cool: {
     label: 'Cool',
     season: 'Cool & clear',
-    swatches: ['#7BA7BC','#9B8EA8','#C8D8E8','#B8C4CC','#8896A0','#E8ECF0','#6B7FA8','#D4C8D8'],
-    desc: 'Your natural colouring has cool, blue-based undertones — you light up in icy, jewel, and blue-based shades. Think sapphire, rose, lavender, and crisp white rather than orange, mustard, or olive. Silver jewellery will always feel most at home on you.'
+    swatches: ['#2B4C9B','#7B3F61','#1F6E5A','#9B8EA8','#C8D8E8','#1C2541','#D4C8D8','#F4F6FA'],
+    desc: 'Your natural colouring has cool, blue-based undertones — you light up in icy, jewel, and blue-based shades. Think sapphire, rose, lavender, and crisp white rather than orange, mustard, or olive. Silver jewellery will always feel most at home on you.',
+    prompt: 'cool undertones — best in blue-based colours: sapphire, navy, emerald, berry, rose, lavender, icy pastels, crisp white and charcoal, with silver jewellery.  Keep orange, mustard and olive away from the face.'
   },
   warm: {
     label: 'Warm',
     season: 'Warm & golden',
     swatches: ['#C8A882','#D4956A','#B8864E','#E8C89A','#8B6F47','#D4A574','#C4884E','#F0D4A8'],
-    desc: 'Your colouring is warm and golden — you glow in earth tones, amber, terracotta, and rich autumn shades. Mustard, olive, rust, camel, and warm browns are your allies. Gold jewellery enhances your natural warmth beautifully.'
+    desc: 'Your colouring is warm and golden — you glow in earth tones, amber, terracotta, and rich autumn shades. Mustard, olive, rust, camel, and warm browns are your allies. Gold jewellery enhances your natural warmth beautifully.',
+    prompt: 'warm, golden undertones — best in earthy, golden colours: camel, rust, terracotta, coral, mustard, olive, warm brown and cream, with gold jewellery.  Keep icy pastels and stark white away from the face.'
   },
   neutral: {
     label: 'Neutral',
     season: 'Neutral & versatile',
     swatches: ['#B8A898','#C8B8A8','#A89888','#D4C8B8','#987868','#E0D4C8','#887060','#C4B4A4'],
-    desc: 'You have the rare gift of balance — your undertones sit between warm and cool, meaning you can wear both with equal ease. Soft neutrals, blush, sage, dusty rose, and warm greys all feel effortless. Both gold and silver work on you.'
+    desc: 'You have the rare gift of balance — your undertones sit between warm and cool, meaning you can wear both with equal ease. Soft neutrals, blush, sage, dusty rose, and warm greys all feel effortless. Both gold and silver work on you.',
+    prompt: 'balanced undertones — suits most colours at medium intensity: soft neutrals, blush, sage, dusty rose, teal, soft white and warm grey; gold and silver both work.  Avoid only the most extreme neons.'
   },
+  olive: {
+    label: 'Olive',
+    season: 'Olive & muted',
+    swatches: ['#6B7445','#2F6F6A','#7A2E3A','#C29B48','#8A6A4F','#4A5D3A','#A65A3C','#EDE3CF'],
+    desc: 'Your skin has a soft olive cast — a hint of green or grey-beige beneath the surface. Olive, khaki, teal, forest green, mustard, terracotta and burgundy make you glow, and cream flatters you more than stark white. Gold and bronze jewellery suit you beautifully.',
+    prompt: 'olive undertones (a green or grey-beige cast that can look tired in the wrong colours) — best in olive, khaki, teal, forest green, mustard, terracotta, burgundy, warm taupe and cream, with gold or bronze jewellery.  Keep pastels, pale yellow and neon away from the face.'
+  },
+  deepwarm: {
+    label: 'Deep & warm',
+    season: 'Deep & warm',
+    swatches: ['#C0392B','#D35400','#E1A325','#0B6E4F','#5C3A21','#6B7A2E','#C19A6B','#F3E5C8'],
+    desc: 'Your deep skin has rich golden, bronze or red-brown warmth, and you carry strong, saturated colour beautifully. Tomato red, burnt orange, marigold, emerald, chocolate, olive and cream are your power palette, and gold jewellery glows against your skin.',
+    prompt: 'deep skin with warm undertones — best in rich, saturated warm colours: tomato red, burnt orange, marigold, emerald, chocolate, olive, camel and cream, with gold jewellery.  High contrast works well; avoid dusty pastels and beiges close to their skin tone, which can look flat.'
+  },
+  deepcool: {
+    label: 'Deep & cool',
+    season: 'Deep & cool',
+    swatches: ['#0047AB','#C2185B','#00796B','#5B2C83','#9B111E','#111111','#B0B7C3','#F4F8FB'],
+    desc: 'Your deep skin has cool, blue-red or plum undertones, and bold, clear colour looks stunning on you. Cobalt, fuchsia, emerald, royal purple, ruby, icy white and true black are your power palette, finished with silver or platinum.',
+    prompt: 'deep skin with cool undertones — best in bold, clear jewel tones: cobalt, fuchsia, emerald, royal purple, ruby, icy white and true black, with silver or platinum.  High contrast works well; keep muddy browns, mustard and orange away from the face.'
+  },
+  // Saved before 8 Dec 2026 only — not offered any more (see above).
   deep: {
     label: 'Deep & rich',
     season: 'Deep & vibrant',
-    swatches: ['#2C1810','#4A2C1A','#6B3A28','#8B4A2A','#1A1A2E','#2E1A4A','#3A2840','#4A1A1A'],
-    desc: 'Your deep, rich colouring means you carry bold, saturated colour beautifully — where others get swallowed, you shine. Jewel tones, deep burgundy, forest green, cobalt, and true black are your power palette. You can also anchor any look with your natural depth.'
+    legacy: true,
+    swatches: ['#0047AB','#9B111E','#0B6E4F','#5B2C83','#E1A325','#C2185B','#111111','#F3E5C8'],
+    desc: 'Your deep, rich colouring means you carry bold, saturated colour beautifully — where others get swallowed, you shine. Jewel tones, deep burgundy, forest green, cobalt, and true black are your power palette. You can also anchor any look with your natural depth.',
+    prompt: 'deep, rich colouring (undertone not yet known) — best in bold, saturated colour and high contrast: jewel tones, deep burgundy, forest green, cobalt, true black and bright white.  Avoid dusty pastels and beiges close to their skin tone.'
   }
 };
+
+/* What searches, fit checks and the guide are told about someone's palette.
+   '' when we know nothing.  `extra` is added only when there is a palette. */
+function colourPromptLine(extra) {
+  const p = colourPalettes[profile.colourTone];
+  if (p) return `Colour palette: ${p.season} — ${p.prompt}${extra ? '  ' + extra : ''}`;
+  if (profile.colourTone === 'unsure') return 'Colour palette: not sure yet — recommend a broad range of versatile colours.';
+  if (profile.colourSeason) return `Colour palette: ${profile.colourSeason}.${extra ? '  ' + extra : ''}`;
+  return '';
+}
+
+/* Short name for the palette, e.g. "deep & warm" — for sentences. */
+function colourShortName() {
+  const p = colourPalettes[profile.colourTone];
+  return p ? p.season.toLowerCase() : '';
+}
+
+/* The name shown on the Profile. */
+function colourDisplayName() {
+  const p = colourPalettes[profile.colourTone];
+  if (p) return p.season;
+  if (profile.colourTone === 'unsure') return 'Not sure yet';
+  return profile.colourSeason || '';
+}
+
+/* Photo answers: "deep warm", "Deep-Warm", "deep_warm" all mean deepwarm. */
+function readPaletteAnswer(result) {
+  if (result && !result.noPerson && result.palette) {
+    result = Object.assign({}, result, { palette: String(result.palette).toLowerCase().replace(/[^a-z]/g, '') });
+  }
+  return readPhotoAnswer(result, 'palette', PALETTES_ALLOWED);
+}
 
 /* Route from Screen 4 directly to the right path on Screen 4B */
 function selectColourOption(method, cardEl) {
@@ -9049,16 +9157,20 @@ function selectColourToneCard(tone, cardEl) {
   document.querySelectorAll('#screen-colour-manual .choice-card').forEach(c => c.classList.remove('selected'));
   if (cardEl) cardEl.classList.add('selected');
   profile.colourTone = tone;
+  // Keep the name in step — before 8 Dec 2026 an older quiz result's name
+  // stayed on the Profile after picking a different card here.
+  profile.colourSeason = colourPalettes[tone] ? colourPalettes[tone].season : '';
   profile.colourMethod = 'self';
   document.getElementById('colourManualNext').disabled = false;
 }
 
 function highlightColourToneCard(tone) {
-  const map = { warm: 'toneCardWarm', cool: 'toneCardCool', neutral: 'toneCardNeutral', deep: 'toneCardDeep', unsure: 'toneCardUnsure' };
+  const map = { warm: 'toneCardWarm', cool: 'toneCardCool', neutral: 'toneCardNeutral', olive: 'toneCardOlive', deepwarm: 'toneCardDeepWarm', deepcool: 'toneCardDeepCool', unsure: 'toneCardUnsure' };
   document.querySelectorAll('#screen-colour-manual .choice-card').forEach(c => c.classList.remove('selected'));
   const el = map[tone] ? document.getElementById(map[tone]) : null;
   if (el) el.classList.add('selected');
-  document.getElementById('colourManualNext').disabled = false;
+  // Nothing to highlight (e.g. the old 'deep') → they choose again.
+  document.getElementById('colourManualNext').disabled = !el;
 }
 /* Kept for backward compat with selectColourMethod('questions') calls */
 function selectColourMethod(method) {
@@ -9174,11 +9286,7 @@ async function analyseCameraPhotos() {
   var prompt = 'You are a warm, expert colour analyst trained in seasonal colour theory. The user has shared two photos — one front-facing and one side profile — for palette analysis.' +
     NO_PERSON_COLOUR.replace('the photo', 'both photos').replace('does not clearly', 'do not both clearly').replace('it is blank', 'either is blank') +
     ' Study their skin undertones, hair depth and tone, and eye colour carefully across both images.' +
-    ' Determine which of these four palettes fits them best: cool, warm, neutral, deep.' +
-    ' cool = blue or pink undertones, best in icy/jewel tones and silver.' +
-    ' warm = yellow or golden undertones, best in earth tones and gold.' +
-    ' neutral = balanced undertones, suits both warm and cool.' +
-    ' deep = very deep/rich skin, hair and features, suits bold saturated colour.' +
+    PALETTE_PHOTO_GUIDE +
     ' Write the description warmly — celebrate the beauty and versatility of their palette. 2 sentences maximum.' +
     ' Respond ONLY with valid JSON, no other text:' +
     ' {"palette":"cool","description":"..."}';
@@ -9199,7 +9307,7 @@ async function analyseCameraPhotos() {
     var data = await response.json();
     if (!response.ok) throw new Error(data.error || 'API error ' + response.status);
     var result = parseQuizJSON(data.result);
-    var answer = readPhotoAnswer(result, 'palette', PALETTES_ALLOWED);
+    var answer = readPaletteAnswer(result);
     if (!answer.ok) {
       colourResultTone = ''; colourResultSeason = '';
       document.getElementById('colourCameraResultType').textContent = "We couldn't see you";
@@ -9281,11 +9389,7 @@ async function analyseColourPhoto() {
   var prompt = 'You are a warm, expert colour analyst trained in seasonal colour theory. The user has shared a photo for palette analysis.' +
     NO_PERSON_COLOUR +
     ' Study their skin undertones, hair depth and tone, and eye colour carefully.' +
-    ' Determine which of these four palettes fits them best: cool, warm, neutral, deep.' +
-    ' cool = blue or pink undertones, best in icy/jewel tones and silver.' +
-    ' warm = yellow or golden undertones, best in earth tones and gold.' +
-    ' neutral = balanced undertones, suits both warm and cool.' +
-    ' deep = very deep/rich skin, hair and features, suits bold saturated colour.' +
+    PALETTE_PHOTO_GUIDE +
     ' Write the description warmly — celebrate the beauty and versatility of their palette. 2 sentences maximum.' +
     ' Respond ONLY with valid JSON, no other text:' +
     ' {"palette":"cool","description":"Your cool, luminous undertones mean you were made for the shades most people can only admire on the rack — icy blues, soft rose, and true jewel tones light you up from within. Silver and white gold are your natural element, and a crisp white shirt on you is a masterclass in effortless elegance."}';
@@ -9303,7 +9407,7 @@ async function analyseColourPhoto() {
     var data = await response.json();
     if (!response.ok) throw new Error(data.error || "API error " + response.status);
     var result = parseQuizJSON(data.result);
-    var answer = readPhotoAnswer(result, 'palette', PALETTES_ALLOWED);
+    var answer = readPaletteAnswer(result);
     if (!answer.ok) {
       colourResultTone = ''; colourResultSeason = '';
       document.getElementById('colourPhotoResultType').textContent = "We couldn't see you";
@@ -9343,54 +9447,50 @@ function selectColourOpt(el, qKey) {
   document.getElementById('colourQuestionsSubmitBtn').disabled = !allAnswered;
 }
 
-async function submitColourQuestions() {
-  document.getElementById('colourQuestionsSubmitBtn').disabled = true;
-  document.getElementById('colourQuestionsAnalysing').style.display = 'flex';
-  document.getElementById('colourQuestionsResult').style.display = 'none';
-  document.getElementById('colourQuizContinueWrap').style.display = 'none';
+/* The five answers → one of the six palettes.  Worked out here rather than
+   by the AI (changed 8 Dec 2026): instant, free, and the same answers always
+   give the same palette.  Undertone and depth are scored separately — skin
+   depth never decides warm or cool on its own, and black hair says nothing
+   about undertone. */
+function paletteFromAnswers(a) {
+  const score = { warm: 0, cool: 0, olive: 0 };
+  const add = (k, n) => { score[k] += n; };
+  if (a.c2 === 'golden') add('warm', 2);
+  if (a.c2 === 'pink') add('cool', 2);
+  if (a.c2 === 'olive') add('olive', 2);
+  if (a.c3 === 'silver') add('cool', 1);
+  if (a.c3 === 'gold') { add('warm', 1); add('olive', 0.5); }
+  if (a.c4 === 'white') add('cool', 1);
+  if (a.c4 === 'cream') { add('warm', 0.5); add('olive', 0.5); }
+  if (a.c5 === 'ash') add('cool', 1);
+  if (a.c5 === 'golden') add('warm', 1);
 
-  var prompt = 'You are a warm, expert colour analyst trained in seasonal colour theory. Based on these answers, identify the user\'s colour palette.' +
-    ' Q1 skin tone: "' + colourAnswers.c1 + '" (fair/light/medium/deep).' +
-    ' Q2 vein colour: "' + colourAnswers.c2 + '" (blue-purple=cool, green=warm, mix=neutral).' +
-    ' Q3 metals: "' + colourAnswers.c3 + '" (silver=cool, gold=warm, both=neutral).' +
-    ' Q4 hair: "' + colourAnswers.c4 + '" (platinum-ash=cool, golden-red=warm, dark-brown=warm/deep, black=deep).' +
-    ' Q5 bright white: "' + colourAnswers.c5 + '" (harsh=warm/deep undertones, fine=cool undertones, unsure=neutral).' +
-    ' Choose one: cool, warm, neutral, or deep.' +
-    ' cool = blue/pink undertones, best in icy/jewel tones.' +
-    ' warm = golden/yellow undertones, best in earth tones.' +
-    ' neutral = balanced, suits both.' +
-    ' deep = very rich deep colouring, suits bold saturated colour.' +
-    ' Write the description warmly — celebrate the beauty of their palette, name specific colours that will flatter them. 2 sentences.' +
-    ' Respond ONLY with valid JSON, no other text:' +
-    ' {"palette":"warm","description":"Your warm, sun-kissed palette is one of the most luscious in fashion — you were made for the colours of autumn: burnt orange, camel, rust, and the kind of rich olive that makes others look washed out but makes you glow. Gold jewellery is your natural companion, and a camel coat on you is simply the only thing to wear."}';
+  const ranked = Object.keys(score).sort((x, y) => score[y] - score[x]);
+  const top = ranked[0];
+  const clear = score[top] >= 1.5 && score[top] - score[ranked[1]] >= 0.5;
+  const undertone = clear ? top : 'neutral';
 
-  try {
-    var response = await fetch('/api/search', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt })
-    });
-    var data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'API error ' + response.status);
-    var result = parseQuizJSON(data.result);
-    if (!result.palette) throw new Error('Unexpected response format');
-    var palette = colourPalettes[result.palette] || colourPalettes.neutral;
-    colourResultTone = result.palette;
-    colourResultSeason = palette.season;
-    document.getElementById('colourQuestionsResultType').textContent = palette.label + ' palette';
-    renderColourSwatches(result.palette, 'colourQuestionsSwatchRow');
-    document.getElementById('colourQuestionsResultDesc').textContent = result.description;
-    document.getElementById('colourQuestionsResult').style.display = 'block';
-    document.getElementById('colourQuizContinueWrap').style.display = 'block';
-  } catch(err) {
-    console.error('Colour quiz error:', err);
-    document.getElementById('colourQuestionsResultType').textContent = 'Something went wrong';
-    document.getElementById('colourQuestionsResultDesc').textContent = 'Error: ' + err.message + ' — please try again.';
-    document.getElementById('colourQuestionsResult').style.display = 'block';
-    document.getElementById('colourQuestionsSubmitBtn').disabled = false;
-  } finally {
-    document.getElementById('colourQuestionsAnalysing').style.display = 'none';
-  }
+  const deep = a.c1 === 'deep' || a.c1 === 'mediumdeep';
+  if (!deep) return undertone;
+  if (undertone === 'cool') return 'deepcool';
+  if (undertone === 'warm') return 'deepwarm';
+  if (undertone === 'olive') return a.c1 === 'mediumdeep' ? 'olive' : 'deepwarm';
+  // Deep with no clear undertone: lean whichever way the answers lean.
+  const warmth = score.warm + score.olive;
+  if (score.cool !== warmth) return score.cool > warmth ? 'deepcool' : 'deepwarm';
+  return a.c4 === 'white' ? 'deepcool' : 'deepwarm';
+}
+
+function submitColourQuestions() {
+  const key = paletteFromAnswers(colourAnswers);
+  const palette = colourPalettes[key];
+  colourResultTone = key;
+  colourResultSeason = palette.season;
+  document.getElementById('colourQuestionsResultType').textContent = palette.label + ' palette';
+  renderColourSwatches(key, 'colourQuestionsSwatchRow');
+  document.getElementById('colourQuestionsResultDesc').textContent = palette.desc;
+  document.getElementById('colourQuestionsResult').style.display = 'block';
+  document.getElementById('colourQuizContinueWrap').style.display = 'block';
 }
 
 function acceptColourResult() {
@@ -9991,14 +10091,10 @@ function openProfile() {
   document.getElementById('profileBody').textContent = profile.body ? formatBodyName(profile.body) : '—';
 
   // Colour
-  if (profile.colourSeason) {
-    document.getElementById('profileColour').textContent = profile.colourSeason;
-  } else if (profile.colourTone) {
-    const toneMap = { warm: 'Warm & golden', cool: 'Cool & clear', neutral: 'Neutral & versatile', deep: 'Deep & rich' };
-    document.getElementById('profileColour').textContent = toneMap[profile.colourTone] || profile.colourTone;
-  } else {
-    document.getElementById('profileColour').textContent = '—';
-  }
+  // The old single "deep" palette (before 8 Dec 2026) gets a nudge to pick
+  // deep & warm or deep & cool.
+  document.getElementById('profileColour').textContent =
+    (colourDisplayName() || '—') + (profile.colourTone === 'deep' ? ' · tap Edit to refine' : '');
 
   // Vibes
   document.getElementById('profileVibes').textContent = profile.vibes.length ? profile.vibes.join(', ') : '—';
@@ -10098,13 +10194,12 @@ function editProfileField(field) {
 
   } else if (field === 'colour') {
     heading.textContent = (profile.colourTone || profile.colourSeason) ? 'Change colour palette' : 'Your colour palette';
-    const opts = [
-      { value: 'warm', label: 'Warm & golden' },
-      { value: 'cool', label: 'Cool & clear' },
-      { value: 'neutral', label: 'Neutral & versatile' },
-      { value: 'deep', label: 'Deep & rich' }
-    ];
-    body.innerHTML = assessmentChoicesHtml('colour') + `<div class="chip-grid">${opts.map(o =>
+    const opts = ['warm', 'cool', 'neutral', 'olive', 'deepwarm', 'deepcool']
+      .map(k => ({ value: k, label: colourPalettes[k].season }));
+    const refine = profile.colourTone === 'deep'
+      ? '<p class="profile-edit-note" style="font-size:12px;color:var(--dust);line-height:1.7;margin:0 0 12px;">We now tailor deep colouring more precisely.  Choose <strong>Deep &amp; warm</strong> if gold, rust and olive suit you best, or <strong>Deep &amp; cool</strong> if silver, cobalt and fuchsia do — or retake the quiz above.</p>'
+      : '';
+    body.innerHTML = assessmentChoicesHtml('colour') + refine + `<div class="chip-grid">${opts.map(o =>
       `<button class="chip ${profile.colourTone === o.value ? 'selected' : ''}" onclick="profileTempSet('colourTone','${o.value}',this)">${o.label}</button>`
     ).join('')}</div>`;
 
@@ -10519,9 +10614,8 @@ function buildShoppingGuidePrompt() {
     ? `Body type: ${profile.body}.`
     : 'Body type: not provided — keep the cut and silhouette advice general, and say in the headline that adding a body type would sharpen it.';
 
-  const colourLine = (profile.colourSeason || profile.colourTone)
-    ? `Colour palette: ${profile.colourTone ? profile.colourTone + ' tones' : ''}${profile.colourSeason ? (profile.colourTone ? ' (' + profile.colourSeason + ')' : profile.colourSeason) : ''}.`
-    : 'Colour palette: not provided — keep colour advice general and say in the headline that a colour analysis would sharpen it.';
+  const colourLine = colourPromptLine()
+    || 'Colour palette: not provided — keep colour advice general and say in the headline that a colour analysis would sharpen it.';
 
   const notes = joinNotes(
     profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '',
@@ -11533,6 +11627,11 @@ async function joinWaitlist() {
       <div class="privacy-section">
         <div class="privacy-heading">How do you decide what suits someone?</div>
         <p class="editorial-p">Your body type and colour palette come first, then your budget, size, occasion and taste are layered on top. Every recommendation comes with the reasoning attached — how the cut works with your proportions, how the colour sits against your palette. You are always free to disagree with us; your eye matters more than our opinion.</p>
+      </div>
+
+      <div class="privacy-section">
+        <div class="privacy-heading">Does the colour analysis work for every skin tone?</div>
+        <p class="editorial-p">Yes. We look at two things separately: how light or deep your skin is, and its undertone — warm, cool, neutral or olive. Deep skin can be warm or cool just like light skin, so deep colouring has two palettes of its own rather than one. If a photo is taken under warm indoor light, or your camera makes your skin look greyer than it is, the questions quiz is a good alternative, and you can always pick your palette yourself.</p>
       </div>
 
       <div class="privacy-section">
