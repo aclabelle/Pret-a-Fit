@@ -14,7 +14,8 @@
    must therefore send its own mode and get its own branch below.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { addStats, shopOf } from './store.js';   // running totals for the weekly report (2 Dec 2026)
+import { addStats, shopOf } from './store.js';
+import { gate, afterSearch, refundSearch } from './usage.js';   // running totals for the weekly report (2 Dec 2026)
 
 /* ── Abuse / cost protection ──────────────────────────────────────────────
    This endpoint spends real money on every call, so it should only answer
@@ -982,9 +983,17 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
 
+  // ── The app showed nothing after all (8 Dec 2026): give the search back.
+  if (req.body.searchEmpty) {
+    const back = await refundSearch(req, String((req.body.searchEmpty || {}).ticket || '').slice(0, 40));
+    return res.status(200).json({ ok: true, refunded: back });
+  }
+
   // ── URL validation mode ──────────────────────────────────────────────────
   // The frontend sends a list of URLs and we check which ones are alive.
   if (validateUrls) {
+    const g = await gate(req, 'check');
+    if (!g.ok) return res.status(g.status).json({ error: g.error, reason: g.reason });
     const submitted = Array.isArray(req.body.urls) ? req.body.urls : [];
     const names = Array.isArray(req.body.names) ? req.body.names : null;
     // Cap the batch so this can't be turned into a bulk scanning tool.
@@ -1103,6 +1112,11 @@ export default async function handler(req, res) {
   const isOutfitSearch = resolvedMode === 'search';
   const isFitCheck = resolvedMode === 'fitcheck';
   const isGuide = resolvedMode === 'guide';
+
+  // Limits and counting, on the server (8 Dec 2026) — see api/usage.js.
+  const usage = await gate(req, isOutfitSearch ? 'search' : isFitCheck ? 'fitcheck' : isGuide ? 'guide' : 'light',
+    isOutfitSearch ? String(req.body.ticket || '').slice(0, 40) : '');
+  if (!usage.ok) return res.status(usage.status).json({ error: usage.error, reason: usage.reason, allowance: usage.allowance });
 
   let messageContent;
   if (imageBase64 && image2Base64) {
@@ -1287,9 +1301,11 @@ Respond with a raw JSON array only. No markdown, no preamble, no explanation.`;
         const items = JSON.parse(g.text);
         const fromShop = items.filter(i => i && onShop(i.url, shop.domain));
         console.log('[SHOP] ' + shop.domain + ' kept=' + fromShop.length + ' otherShops=' + (items.length - fromShop.length));
-        return res.status(200).json({ result: JSON.stringify(fromShop) });
+        const ticket = await afterSearch(usage.ctx, fromShop.length > 0);
+        return res.status(200).json({ result: JSON.stringify(fromShop), ticket });
       }
-      return res.status(200).json({ result: g.text });
+      const ticket = await afterSearch(usage.ctx, (g.kept || 0) > 0);
+      return res.status(200).json({ result: g.text, ticket });
     }
 
     return res.status(200).json({ result });

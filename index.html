@@ -5354,10 +5354,68 @@ function handleImgError(img, proxyUrl, placeholderId) {
 
 /* For the weekly report (2 Dec 2026): what kind of search just finished and
    how many pieces were shown.  Nothing about the search or the person. */
+/* ── Counting on the server (8 Dec 2026) ───────────────────────────────────
+   Search allowances, fit-check allowances and speed limits are now enforced
+   by the server (api/usage.js), where nobody can change them.  The app's own
+   counts below still drive what's shown on screen.
+   • Every call to /api/search carries the sign-in token, so the server knows
+     whose allowance it is.
+   • A search's first round hands back a ticket; its top-up rounds send it,
+     so they aren't counted again.
+   • If a search ends up showing nothing, the app tells the server, which
+     gives the search back. */
+(function addSignInToSearchCalls() {
+  const plainFetch = window.fetch.bind(window);
+  window.fetch = async function (url, opts) {
+    try {
+      if (typeof url === 'string' && url.indexOf('/api/search') === 0 &&
+          clerkInstance && clerkInstance.user && clerkInstance.session) {
+        const token = await clerkInstance.session.getToken();
+        if (token) {
+          opts = Object.assign({}, opts);
+          opts.headers = Object.assign({}, opts.headers, { Authorization: 'Bearer ' + token });
+        }
+      }
+    } catch (e) {}
+    return plainFetch(url, opts);
+  };
+})();
+
+let searchTicket = '';
+
+// An error carrying the server's reason: 'limit' (allowance used), 'rate'
+// (too fast), 'daily' (today's limit) or 'paid' (needs a plan).
+function searchProblem(response, data) {
+  const err = new Error((data && data.error) || 'Search failed');
+  err.status = response.status;
+  err.reason = (data && data.reason) || '';
+  return err;
+}
+// What to show for one of those; '' means "use the usual message".
+function limitMessageHtml(err, area) {
+  if (!err || !err.reason) return '';
+  if (err.reason === 'limit') {
+    const a = searchAllowance();
+    if (a.kind === 'subscriber') { showAllowanceUsed(area, Object.assign({}, a, { left: 0 })); return null; }
+    showPaywall(area);
+    return null;
+  }
+  if (err.reason === 'rate' || err.reason === 'daily' || err.reason === 'paid') {
+    return '<div class="status-msg" style="text-align:center;line-height:1.7;">' + esc(err.message) + '</div>';
+  }
+  return '';
+}
+
 function reportSearchDone(kind, shown) {
   try {
     fetch('/api/search', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ searchDone: { kind, shown } }) }).catch(() => {});
+    // Nothing shown: ask for the search back (the server allows a few a day).
+    if (!shown && searchTicket) {
+      fetch('/api/search', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ searchEmpty: { ticket: searchTicket } }) }).catch(() => {});
+      searchTicket = '';
+    }
   } catch (e) {}
 }
 
@@ -5746,7 +5804,9 @@ async function runFitCheck() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
       console.warn('Fit check failed:', data.error || response.status);
-      area.innerHTML = ourSideMessageHtml('fit check');
+      area.innerHTML = data.reason && data.error
+        ? '<div class="status-msg" style="text-align:center;line-height:1.7;">' + esc(data.error) + '</div>'
+        : ourSideMessageHtml('fit check');
       return;
     }
     const r = parseQuizJSON(data.result);
@@ -6079,7 +6139,8 @@ async function runShopMore(idx, kind) {
       body: JSON.stringify(addShopToBody({ prompt, mode: 'search' }))
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || 'Search failed');
+    if (!response.ok) throw searchProblem(response, data);
+    searchTicket = data.ticket || '';
     const rawItems = parseItems(data.result);
 
     const statusEl = document.createElement('p');
@@ -6113,7 +6174,8 @@ async function runShopMore(idx, kind) {
       </div>`;
   } catch (err) {
     console.warn('Shop more failed:', err && err.message);
-    area.innerHTML = back + ourSideMessageHtml('search');
+    const special = limitMessageHtml(err, area);
+    if (special !== null) area.innerHTML = back + (special || ourSideMessageHtml('search'));
   }
 }
 
@@ -7677,6 +7739,7 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
       const { prompt, imageBase64, imageMediaType } = buildMoreFn(needed + 3, exclude);
       const body = addShopToBody({ prompt, mode: 'search', round: 'refill' });
       if (imageBase64) { body.imageBase64 = imageBase64; body.imageMediaType = imageMediaType; }
+      if (searchTicket) body.ticket = searchTicket;
       moreRes = await fetch('/api/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -7684,6 +7747,7 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
       });
       // A timeout from Vercel comes back as a web page, not JSON.
       const moreData = await moreRes.json().catch(() => ({}));
+      if (moreData.ticket) searchTicket = moreData.ticket;
       if (!moreRes.ok) {
         // The service refused (out of credit, overloaded, down). No point
         // asking again this search; remember it so the message is honest.
@@ -7808,8 +7872,9 @@ async function findOutfits() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Search failed');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw searchProblem(response, data);
+    searchTicket = data.ticket || '';
     const rawItems = parseItems(data.result);
 
     // Step 2 — verify links and fetch replacements for any dead ones
@@ -7887,7 +7952,8 @@ async function findOutfits() {
     // not on screen: "Your credit balance is too low…" means nothing to a
     // customer and shouldn't be shown to one.
     console.warn('Search failed:', err && err.message);
-    area.innerHTML = ourSideMessageHtml('search');
+    const special = limitMessageHtml(err, area);
+    if (special !== null) area.innerHTML = special || ourSideMessageHtml('search');
   } finally {
     btn.disabled = false;
   }
@@ -8069,8 +8135,9 @@ async function loadMore() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Search failed');
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw searchProblem(response, data);
+    searchTicket = data.ticket || '';
     const rawNew = parseItems(data.result);
 
     if (btn) btn.textContent = 'Checking links…';
@@ -8098,7 +8165,9 @@ async function loadMore() {
     if (btn) { btn.disabled = false; btn.textContent = moreLabel(); }
   } catch(err) {
     console.warn('Discover more failed:', err && err.message);
-    showMoreNote("Something went wrong on our side.  This hasn't been counted against you — please try again in a few minutes.");
+    showMoreNote(err && err.reason && err.reason !== 'limit' ? err.message
+      : err && err.reason === 'limit' ? "You've used this month's searches."
+      : "Something went wrong on our side.  This hasn't been counted against you — please try again in a few minutes.");
     if (btn) { btn.disabled = false; btn.textContent = moreLabel(); }
   }
 }
