@@ -1,4 +1,11 @@
 {
+  "redirects": [
+    {
+      "source": "/preview",
+      "destination": "/?preview=1",
+      "permanent": false
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",
