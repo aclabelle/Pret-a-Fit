@@ -33,7 +33,7 @@
 import { createClerkClient } from '@clerk/backend';
 import { Resend } from 'resend';
 import { checkProductPage } from './search.js';
-import { getJson, setJson, redis, storeReady, addStats, shopOf, jsonResponse } from './store.js';
+import { getJson, setJson, redis, storeReady, addStats, shopOf, jsonResponse } from '../lib/store.js';
 import { offLink } from './watch.js';
 
 const SITE = 'https://pret-a-fit.com';

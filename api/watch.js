@@ -21,7 +21,7 @@
    ──────────────────────────────────────────────────────────────────────── */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { getJson, setJson, redis, pipeline, storeReady, signedInUserId, jsonResponse } from './store.js';
+import { getJson, setJson, redis, pipeline, storeReady, signedInUserId, jsonResponse } from '../lib/store.js';
 
 export const MAX_WATCHED = 40;
 const SITE = 'https://pret-a-fit.com';

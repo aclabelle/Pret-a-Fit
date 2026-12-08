@@ -17,7 +17,7 @@
    ──────────────────────────────────────────────────────────────────────── */
 
 import { Resend } from 'resend';
-import { pipeline, storeReady, dayKey, jsonResponse } from './store.js';
+import { pipeline, storeReady, dayKey, jsonResponse } from '../lib/store.js';
 
 const SUPPORT = 'support@pret-a-fit.com';
 const DAY = 24 * 60 * 60 * 1000;

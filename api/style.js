@@ -16,7 +16,7 @@
      { action: 'forget', which: 'all' }
    ──────────────────────────────────────────────────────────────────────── */
 
-import { getJson, setJson, redis, storeReady, addStats, signedInUserId, jsonResponse } from './store.js';
+import { getJson, setJson, redis, storeReady, addStats, signedInUserId, jsonResponse } from '../lib/store.js';
 
 export const KEEP = 25;
 

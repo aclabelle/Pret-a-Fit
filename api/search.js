@@ -14,8 +14,8 @@
    must therefore send its own mode and get its own branch below.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { addStats, shopOf } from './store.js';
-import { gate, afterSearch, refundSearch } from './usage.js';   // running totals for the weekly report (2 Dec 2026)
+import { addStats, shopOf } from '../lib/store.js';   // running totals for the weekly report (2 Dec 2026)
+import { gate, afterSearch, refundSearch } from '../lib/usage.js';
 
 /* ── Abuse / cost protection ──────────────────────────────────────────────
    This endpoint spends real money on every call, so it should only answer
