@@ -5929,7 +5929,7 @@ function renderBudgetQuick() {
   const opts = [
     { label: 'Under ' + sym + n(a), min: '', max: String(a) },
     { label: sym + n(a) + '–' + sym + n(b), min: String(a), max: String(b) },
-    { label: sym + n(b) + '+', min: String(b), max: '' },
+    { label: 'Over ' + sym + n(b), min: String(b), max: '' },
     { label: 'Any budget', min: '', max: '' }
   ];
   row.innerHTML = opts.map(o => {
