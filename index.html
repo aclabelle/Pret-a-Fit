@@ -3441,12 +3441,13 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
           </select>
         </div>
         <div class="field">
-          <label>Price range</label>
+          <label>Price range <span style="color:var(--dust);font-weight:400;">(optional)</span></label>
           <div class="inline-row">
-            <input class="text-input" type="number" id="priceMin" placeholder="Min" min="0" style="margin:0;" />
+            <input class="text-input" type="number" id="priceMin" placeholder="Min" min="0" style="margin:0;" oninput="renderBudgetQuick()" />
             <span class="sep">—</span>
-            <input class="text-input" type="number" id="priceMax" placeholder="Max" min="0" style="margin:0;" />
+            <input class="text-input" type="number" id="priceMax" placeholder="Max" min="0" style="margin:0;" oninput="renderBudgetQuick()" />
           </div>
+          <div class="quick-row" id="budgetQuickRow" style="margin-top:0.6rem;"></div>
         </div>
       </div>
     </div>
@@ -4385,7 +4386,7 @@ const HOLIDAYS = [
   { id: 'navratri', label: 'Navratri', dated: 'navratri',
     guide: 'nine nights of garba and dandiya dancing — colourful, embellished chaniya cholis, lehengas or kurta sets (often a different colour each night), light and easy to dance in for hours in a warm, crowded room' },
   { id: 'holi', label: 'Holi', dated: 'holi',
-    guide: 'playing with coloured powder and water — white is traditional; inexpensive, breathable cotton pieces they won\'t mind being stained for good (a white kurta, tee or loose trousers); nothing precious, delicate or dry-clean only, and keep to the lower end of the budget' },
+    guide: 'playing with coloured powder and water — white is traditional; inexpensive, breathable cotton pieces they won\'t mind being stained for good (a white kurta, tee or loose trousers); nothing precious, delicate or dry-clean only, and keep to the lower end of the budget (or inexpensive pieces if no budget is set)' },
   { id: 'royalAscot', label: 'Royal Ascot', dated: 'royalAscot', regions: ['GBP'],
     guide: 'Royal Ascot, which has strict dress codes: dresses and skirts of modest length, covered shoulders or substantial straps, and a hat or headpiece (fascinators are not allowed in the Royal Enclosure); men wear morning dress or a suit and tie depending on the enclosure; shoes they can walk on grass in' },
   { id: 'melbourneCup', label: 'Melbourne Cup', nthWeekday: [11, 2, 1], regions: ['AUD'],
@@ -4743,12 +4744,14 @@ function applyDefaultCurrency() {
   currencySetThisVisit = true;
   const wanted = profile.currency || currencyForLocation(profile.location) || 'USD';
   sel.value = [...sel.options].some(o => o.value === wanted) ? wanted : 'USD';
+  renderBudgetQuick();
   session.currency = sel.value;
 }
 
 function chooseCurrency(code) {
   profile.currency = code;
   session.currency = code;
+  renderBudgetQuick();
   saveProfileToClerk();     // does nothing for guests; kept for this visit
 }
 
@@ -5886,6 +5889,61 @@ function searchBetterAlternative() {
   window.scrollTo(0, 0);
 }
 
+/* ── Budget: optional (8 Dec 2026) ───────────────────────────────────────────
+   Either box, both, or neither.  Blank means "a spread of prices, mostly
+   mid-range", so results don't drift towards designer pieces.  The quick
+   buttons fill the boxes with sensible amounts for the chosen currency. */
+const BUDGET_STEPS = { USD: [100, 300], EUR: [100, 300], GBP: [100, 300], SGD: [130, 400], AUD: [150, 450], CAD: [130, 400],
+  JPY: [15000, 45000], HKD: [800, 2500], AED: [400, 1100], INR: [8000, 25000], BRL: [500, 1500], ZAR: [1800, 5500] };
+function budgetValues() {
+  let min = (document.getElementById('priceMin').value || '').trim();
+  let max = (document.getElementById('priceMax').value || '').trim();
+  if (min && max && Number(min) > Number(max)) { const t = min; min = max; max = t; }   // typed the wrong way round
+  return { min, max, currency: document.getElementById('currency').value };
+}
+// The line handed to the AI.
+function budgetLine() {
+  const { min, max, currency } = budgetValues();
+  const sym = CURRENCY_SYMBOLS[currency] || currency;
+  if (min && max) return `${sym}${min}–${sym}${max} ${currency}`;
+  if (max) return `up to ${sym}${max} ${currency}`;
+  if (min) return `from ${sym}${min} ${currency} upwards — they want good-quality pieces, not fast fashion`;
+  return `none set — show a spread of price points, mostly mid-range for their style and the shops they like, with at most one higher-end piece; prices in ${currency}`;
+}
+// For people: the results heading and saved searches.
+function budgetLabel(min, max, currency) {
+  const sym = CURRENCY_SYMBOLS[currency] || (currency ? currency + ' ' : '');
+  if (min && max) return sym + min + '–' + sym + max + ' ' + currency;
+  if (max) return 'Up to ' + sym + max + ' ' + currency;
+  if (min) return 'From ' + sym + min + ' ' + currency;
+  return 'Any budget';
+}
+function renderBudgetQuick() {
+  const row = document.getElementById('budgetQuickRow');
+  if (!row) return;
+  const cur = document.getElementById('currency').value;
+  const [a, b] = BUDGET_STEPS[cur] || BUDGET_STEPS.USD;
+  const sym = CURRENCY_SYMBOLS[cur] || cur;
+  const n = x => Number(x).toLocaleString('en-US');
+  const { min, max } = budgetValues();
+  const opts = [
+    { label: 'Under ' + sym + n(a), min: '', max: String(a) },
+    { label: sym + n(a) + '–' + sym + n(b), min: String(a), max: String(b) },
+    { label: sym + n(b) + '+', min: String(b), max: '' },
+    { label: 'Any budget', min: '', max: '' }
+  ];
+  row.innerHTML = opts.map(o => {
+    const on = o.min === min && o.max === max;
+    return `<button class="quick-chip${on ? ' selected' : ''}" aria-pressed="${on}" onclick="setBudget('${o.min}','${o.max}')">${esc(o.label)}</button>`;
+  }).join('');
+}
+function setBudget(min, max) {
+  document.getElementById('priceMin').value = min;
+  document.getElementById('priceMax').value = max;
+  renderBudgetQuick();
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderBudgetQuick); else renderBudgetQuick();
+
 function buildPhotoSearchPrompt(count, exclude=[]) {
   const currency = document.getElementById('currency').value;
   const priceMin = document.getElementById('priceMin').value;
@@ -5925,7 +5983,7 @@ User profile:
 - ${heightNote()}${pregnancyNote() ? '\n- ' + pregnancyNote() : ''}
 - Size: ${profile.size} ${profile.sizeSystem}
 - Ships to: ${profile.location}
-- Budget: ${sym}${priceMin}–${sym}${priceMax} ${currency}
+- Budget: ${budgetLine()}
 ${notes}
 
 First, identify the key clothing items in the photo. Then search for similar real products currently available to purchase. In whyItWorks, explain both how this matches the look in the photo AND how it flatters their body type.
@@ -5976,7 +6034,7 @@ User profile:
 - ${heightNote()}${pregnancyNote() ? '\n- ' + pregnancyNote() : ''}
 - Size: ${profile.size} ${profile.sizeSystem}
 - Ships to: ${profile.location}
-- Budget: ${sym}${priceMin}–${sym}${priceMax} ${currency}
+- Budget: ${budgetLine()}
 ${notes}
 
 In whyItWorks, explain how this item pairs with the uploaded piece (colour, style, formality) AND how it flatters their body type.
@@ -6023,7 +6081,7 @@ User profile:
 - ${heightNote()}${pregnancyNote() ? '\n- ' + pregnancyNote() : ''}
 - Size: ${profile.size} ${profile.sizeSystem}
 - Ships to: ${profile.location}
-- Budget: ${sym}${priceMin}–${sym}${priceMax} ${currency}
+- Budget: ${budgetLine()}
 ${notes}
 
 Search for this specific item across well-known retailers. Match the description as closely as possible. If an exact match isn't available, find the closest alternative and note this in whyItWorks. For the whyItWorks field, explain how this item matches the description AND why it flatters their body type.
@@ -6044,7 +6102,7 @@ Find ${count} real clothing items:
 - Occasion: ${occasion}
 - Size: ${profile.size} ${profile.sizeSystem}
 - Ships to: ${profile.location}
-- Budget: ${sym}${priceMin}–${sym}${priceMax} ${currency}
+- Budget: ${budgetLine()}
 ${notes}
 
 Use at most 3 web searches total. Prioritise well-known retailers with international shipping.
@@ -6065,9 +6123,7 @@ function buildShopMorePrompt(count, exclude=[]) {
   const priceMax = document.getElementById('priceMax').value;
   const syms = CURRENCY_SYMBOLS;
   const sym = syms[currency] || currency;
-  const budget = priceMin && priceMax
-    ? `${sym}${priceMin}–${sym}${priceMax} ${currency}`
-    : `around the price of the piece they liked`;
+  const budget = priceMin || priceMax ? budgetLine() : `around the price of the piece they liked`;
   const vibeNote = profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '';
   const museNote = profile.muses.length ? `Style muses: ${profile.muses.join(', ')}.` : '';
   const colourNote = profile.colourTone ? `Colour palette: ${profile.colourTone} tones${profile.colourSeason ? ' (' + profile.colourSeason + ')' : ''}. Prioritise colours that suit this palette.` : '';
@@ -7822,7 +7878,7 @@ async function findOutfits() {
   }
   const priceMin = document.getElementById('priceMin').value;
   const priceMax = document.getElementById('priceMax').value;
-  if (!priceMin || !priceMax) { alert('Please enter a price range.'); return; }
+  // The budget is optional since 8 Dec 2026 — see budgetLine().
 
   // Check the search limit: one free search, or this month's allowance for
   // subscribers.
@@ -7942,6 +7998,7 @@ async function findOutfits() {
       ${leftNote}
       ${shopNote}
       ${looseNote}
+      ${!priceMin && !priceMax ? '<p class="image-disclaimer" style="font-style:italic;">No budget set — we\'ve shown a range of prices.  Add one above to narrow it down.</p>' : ''}
       <div class="product-grid" id="productGrid">${renderProducts(items)}</div>
       ${plansNoteHtml()}
       <div id="loadMoreWrap" style="text-align:center;margin-top:2.5rem;">
@@ -9744,8 +9801,7 @@ function describeSavedSearch(s) {
           : (p.occasionChild ? parent + ' — ' + p.occasionChild : parent);
   }
   const sym = CURRENCY_SYMBOLS[p.currency] || (p.currency ? p.currency + ' ' : '');
-  const budget = p.priceMin && p.priceMax ? sym + p.priceMin + '–' + sym + p.priceMax + ' ' + (p.currency || '')
-               : p.priceMax ? 'Up to ' + sym + p.priceMax + ' ' + (p.currency || '') : '';
+  const budget = budgetLabel(p.priceMin, p.priceMax, p.currency || '');
   const weather = p.climate === 'warm climate' ? 'Warm weather' : p.climate === 'cool climate' ? 'Cool weather' : '';
   const avoid = (p.exclusions || []).length ? 'Avoiding ' + clip(p.exclusions.join(', '), 60) : '';
   const detail = [budget.trim(), weather, p.oneShop ? 'Only ' + clip(p.oneShop, 40) : '',
@@ -9853,6 +9909,7 @@ function rerunSearch(idx) {
     if (p.currency) document.getElementById('currency').value = p.currency;
     document.getElementById('priceMin').value = p.priceMin || '';
     document.getElementById('priceMax').value = p.priceMax || '';
+    renderBudgetQuick();
     const shopBox = document.getElementById('oneShopInput');
     if (shopBox) { shopBox.value = p.oneShop || ''; renderOneShopChips(); }
     // Things to avoid, local shops
