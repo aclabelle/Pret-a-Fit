@@ -1558,6 +1558,13 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   color: var(--charcoal);
   line-height: 1.6;
 }
+/* Commission note above results and Saved (9 Dec 2026) */
+.commission-note { font-size: 11.5px; line-height: 1.6; color: var(--bark); margin: -0.5rem 0 1.25rem; }
+/* Watch a piece after a "yes" Fit Check (9 Dec 2026) */
+.fitwatch-row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; margin-top: 6px; }
+.fitwatch-row input { flex: 1 1 220px; min-width: 0; padding: 10px 12px; border: 0.5px solid var(--dust); background: #fff; color: var(--ink); font-family: inherit; font-size: 16px; /* 16px: phones don't zoom in */ border-radius: 0; }
+.fitwatch-msg { font-size: 13px; line-height: 1.6; color: var(--charcoal); margin-top: 10px; }
+.fitwatch-msg p { margin: 0 0 8px; }
 /* Share button, matching the ♡ beside it (9 Dec 2026) */
 .share-btn { width: 28px; height: 28px; border: 0.5px solid var(--dust); background: transparent; color: var(--charcoal); cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0; }
 .share-btn:hover { background: var(--linen); }
@@ -5639,12 +5646,66 @@ async function shareItem(idx) {
   }
 }
 
+/* ── Affiliate links (9 Dec 2026) ──
+   Links to brands whose Awin programme has approved us go through Awin, so
+   a purchase is credited to us.  Which brands: AWIN_ADVERTISERS in Vercel
+   (see lib/affiliate.js — the same rules as shopLink() below; keep them in
+   step).  Until a brand is listed there, every link is the shop's own.  The
+   saved link, the shared link and the price watch all keep the shop's own
+   address; only the tap goes through Awin.  Ref says where the tap was. */
+let affiliateCfg = null;
+
+async function loadAffiliateConfig() {
+  try {
+    const r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ affiliateConfig: true }) });
+    const d = await r.json();
+    affiliateCfg = d && d.config && d.config.awin && Array.isArray(d.config.awin.advertisers) ? d.config : null;
+  } catch (e) { affiliateCfg = null; }
+}
+
+function affiliateAdvertiser(url) {
+  if (!affiliateCfg) return null;
+  let u;
+  try { u = new URL(url); } catch (e) { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  const path = u.pathname.toLowerCase();
+  let best = null;
+  affiliateCfg.awin.advertisers.forEach(a => {
+    const hostOk = host === a.host || host.endsWith('.' + a.host);
+    const pathOk = !a.path || path === a.path || path.startsWith(a.path + '/');
+    if (hostOk && pathOk && (!best || a.path.length > best.path.length)) best = a;
+  });
+  return best;
+}
+
+function shopLink(url, ref) {
+  if (typeof url !== 'string' || !url) return url;
+  if (/^https?:\/\/(www\.)?awin1\.com\//i.test(url)) return url;
+  const a = affiliateAdvertiser(url);
+  if (!a) return url;
+  return 'https://www.awin1.com/cread.php?awinmid=' + a.mid + '&awinaffid=' + affiliateCfg.awin.pub +
+    (ref ? '&clickref=' + String(ref).replace(/[^a-z0-9_-]/gi, '') : '') + '&ued=' + encodeURIComponent(url);
+}
+
+/* rel for a shop link: "sponsored" when it goes through Awin. */
+function shopRel(url) {
+  return affiliateAdvertiser(url) ? 'sponsored noopener' : 'noopener';
+}
+
+/* Above every set of results and the Saved list — shown whether or not a
+   brand is switched on yet, so it's there before the first commission link. */
+function commissionNoteHtml() {
+  return '<p class="commission-note">If you buy through these links, we may earn a small commission from the shop.  It never changes what we recommend or the order we show it in.</p>';
+}
+
 /* ── Render products ── */
 function renderProducts(items, offset=0) {
   return items.map((item, i) => {
     const idx = offset + i;
     return `<div class="product-card">
-      <a href="${esc(item.url)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">
+      <a href="${esc(shopLink(item.url, 'search'))}" target="_blank" rel="${shopRel(item.url)}" style="text-decoration:none;color:inherit;">
         <div class="product-image-wrap">${makeImgHtml(item, idx)}</div>
         <div class="product-retailer">${esc(item.retailer)}</div>
         <div class="product-name">${esc(item.name)}</div>
@@ -6049,6 +6110,23 @@ function renderFitCheck(r) {
     : '';
 
   session.fitCheckAlternative = alt;
+  session.fitCheckResult = r;
+
+  // Watch it (9 Dec 2026): on a "yes", they can paste the piece's link and we
+  // save it and watch its price.  The photo is still what was judged — the
+  // link is only the address to watch.
+  const signedIn = !!(clerkInstance && clerkInstance.user);
+  const watchHtml = verdict !== 'yes' ? '' : `<div class="fitcheck-alt fitwatch" id="fitWatch">
+         <div class="fitcheck-alt-label">Want to know if it drops in price?</div>
+         ${signedIn ? `<p class="fitcheck-alt-text">Paste the link to this piece from the shop's website.  We'll save it, and email you if it drops in price or comes back in stock.</p>
+         <div class="fitwatch-row">
+           <input type="url" id="fitWatchUrl" class="form-input" placeholder="https://" autocomplete="off" inputmode="url" onkeydown="if(event.key==='Enter'){event.preventDefault();checkFitWatchLink();}">
+           <button class="fitcheck-alt-btn" id="fitWatchBtn" onclick="checkFitWatchLink()">Watch it</button>
+         </div>`
+         : `<p class="fitcheck-alt-text">Sign in, then paste the link to this piece, and we'll email you if it drops in price or comes back in stock.</p>
+         <button class="fitcheck-alt-btn" onclick="goToSignIn('screen-app')">Sign in to watch it</button>`}
+         <div id="fitWatchMsg" class="fitwatch-msg"></div>
+       </div>`;
 
   const remaining = Math.max(0, FIT_CHECK_LIMIT - getFitCheckCount());
   // "in this session" is only true for guests now. For a signed-in user the
@@ -6067,9 +6145,129 @@ function renderFitCheck(r) {
       ${r.colourFit ? `<div class="fitcheck-row"><span class="fitcheck-label">Colour</span><p>${esc(r.colourFit)}</p></div>` : ''}
       ${tipsHtml}
       ${altHtml}
+      ${watchHtml}
     </div>
     <p class="image-disclaimer">This is one stylist's honest opinion based on a photo — trust your own eye too. We can't judge fabric weight or true colour from an image.</p>
     ${remainingNote}`;
+}
+
+/* ── Watching a piece after a "yes" Fit Check (9 Dec 2026) ──
+   1. checkFitWatchLink(): a proper https shop address; our usual link check
+      reads the page (not counted as a search; no AI).
+   2. Tell them what we found — the page's own name and price — and ask them
+      to confirm it's the piece (the photo's description is too loose to
+      match a shop's title automatically).  Shops that block our checker:
+      say we can't watch prices there, offer to keep it in Saved anyway.
+      Sold out: still worth watching, for back in stock.
+   3. saveFitWatch(): into Saved (♥), named from the page, which the daily
+      price watch (api/price-watch.js) picks up like any saved piece. */
+function fitWatchMsg(html) {
+  const el = document.getElementById('fitWatchMsg');
+  if (el) el.innerHTML = html;
+}
+
+function cleanPageTitle(t) {
+  return String(t || '').split(/\s+[|\u2013\u2014]\s+|\s+-\s+/)[0].trim().slice(0, 120);
+}
+
+function shopFromUrl(u) {
+  try { return new URL(u).hostname.replace(/^www\./i, ''); } catch (e) { return ''; }
+}
+
+async function checkFitWatchLink() {
+  const input = document.getElementById('fitWatchUrl');
+  const btn = document.getElementById('fitWatchBtn');
+  let url = (input && input.value || '').trim();
+  if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+  let ok = false;
+  try { const u = new URL(url); ok = u.protocol === 'https:' && /\./.test(u.hostname) && !/^\d+(\.\d+){3}$/.test(u.hostname); } catch (e) {}
+  if (!ok) {
+    fitWatchMsg('That doesn\u2019t look like a shop\u2019s web address.  Open the piece on the shop\u2019s website and copy the address from the top of the page.');
+    return;
+  }
+  if (wishlistItems.some(w => w.url === url)) {
+    fitWatchMsg('This piece is already in your Saved list, so we\u2019re already watching it.');
+    return;
+  }
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  fitWatchMsg('');
+  let r = null;
+  try {
+    const res = await fetch('/api/search', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ validateUrls: true, watchCheck: true, urls: [url] })
+    });
+    const data = await res.json();
+    r = data && Array.isArray(data.results) ? data.results[0] : null;
+  } catch (e) {}
+  if (btn) { btn.disabled = false; btn.textContent = 'Watch it'; }
+  if (!r) {
+    fitWatchMsg('We couldn\u2019t check that link just now.  Please try again in a minute.');
+    return;
+  }
+  const shop = shopFromUrl(r.cleanUrl || url);
+  const found = {
+    url: r.cleanUrl || url,
+    name: cleanPageTitle(r.title) || (session.fitCheckResult && session.fitCheckResult.itemName) || 'Piece from ' + shop,
+    retailer: shop,
+    price: r.price ? ((r.currency ? r.currency + ' ' : '') +
+      (isFinite(Number(r.price)) ? Number(r.price).toLocaleString('en', { maximumFractionDigits: 2 }) : r.price)) : '',
+    imageUrl: r.image || ''
+  };
+  session.fitWatchFound = found;
+  const yesBtn = (label) => `<button class="fitcheck-alt-btn" onclick="saveFitWatch()">${label}</button>`;
+  const what = `<strong>${esc(found.name)}</strong>${found.price ? ' · ' + esc(found.price) : ''} · ${esc(shop)}`;
+  switch (r.why) {
+    case 'ok':
+      fitWatchMsg(`<p>We found: ${what}.  Is this the piece?</p>${yesBtn('Yes, watch it')}`);
+      break;
+    case 'soldout':
+      fitWatchMsg(`<p>We found: ${what} — but it\u2019s sold out right now.  We can watch it and email you if it comes back in stock.</p>${yesBtn('Watch it for me')}`);
+      break;
+    case 'blocked':
+      fitWatchMsg(`<p>${esc(shop)} doesn\u2019t let us look at its pages, so we can\u2019t watch the price there.  You can still keep it in your Saved list.</p>${yesBtn('Save it anyway')}`);
+      break;
+    case 'listing':
+      fitWatchMsg('That looks like a page of several products.  Open the piece itself and copy that link instead.');
+      break;
+    case 'gone':
+      fitWatchMsg('That link goes to the shop\u2019s main page, so the piece may no longer be listed.  Check the link on the shop\u2019s website.');
+      break;
+    case 'badurl':
+      fitWatchMsg('That doesn\u2019t look like a shop\u2019s web address.  Open the piece on the shop\u2019s website and copy the address from the top of the page.');
+      break;
+    default:
+      fitWatchMsg('That page says the piece isn\u2019t available any more, so there\u2019s nothing to watch.  Check the link on the shop\u2019s website.');
+  }
+}
+
+function saveFitWatch() {
+  const f = session.fitWatchFound;
+  if (!f || !clerkInstance || !clerkInstance.user) return;
+  if (!wishlistItems.some(w => w.url === f.url)) {
+    const fc = session.fitCheckResult || {};
+    wishlistItems.unshift({
+      name: f.name, retailer: f.retailer, price: f.price, url: f.url, imageUrl: f.imageUrl,
+      colour: '', whyItWorks: fc.headline || '', fromFitCheck: true, savedAt: new Date().toISOString()
+    });
+  }
+  saveWishlistToClerk().then(res => {
+    if (res === 'full') {
+      const i = wishlistItems.findIndex(w => w.url === f.url);
+      if (i > -1) wishlistItems.splice(i, 1);
+      syncWatchList();
+      fitWatchMsg('Your Saved list is full.  Remove a piece or two there, then try again.');
+      return;
+    }
+    if (res === 'error') {
+      fitWatchMsg('We couldn\u2019t save it just now.  Please try again in a minute.');
+      return;
+    }
+    fitWatchMsg('<p>Saved.  You\u2019ll find it under Saved, and we\u2019ll email you if the price drops or it comes back in stock.</p>');
+    const input = document.getElementById('fitWatchUrl');
+    if (input) input.value = '';
+  });
+  syncWatchList();
 }
 
 /* Sends the suggested alternative into the normal Item search. This is a real,
@@ -6419,6 +6617,7 @@ async function runShopMore(idx, kind) {
       <p class="image-disclaimer">Results are generated by AI and can occasionally be inaccurate — please forgive any broken links or mismatched details.</p>
       ${leftNote}
       ${items.length < RESULTS_NARROW ? fewFromShopNote(shopName, items.length) : ''}
+      ${commissionNoteHtml()}
       <div class="product-grid" id="productGrid">${renderProducts(items)}</div>
       <div id="loadMoreWrap" style="text-align:center;margin-top:2.5rem;">
         <button class="btn-load-more" onclick="loadMore()">Discover more from ${esc(shopName)}</button>
@@ -8332,6 +8531,7 @@ async function findOutfits(refine) {
       ${shopNote}
       ${looseNote}
       ${!priceMin && !priceMax ? '<p class="image-disclaimer" style="font-style:italic;">No budget set — we\'ve shown a range of prices.  Add one above to narrow it down.</p>' : ''}
+      ${commissionNoteHtml()}
       <div class="product-grid" id="productGrid">${renderProducts(items)}</div>
       ${refineRowHtml()}
       ${plansNoteHtml()}
@@ -10081,12 +10281,16 @@ function renderWishlistItems() {
   if (!wishlistItems.length) {
     empty.style.display = 'block';
     grid.innerHTML = '';
+    const note0 = document.getElementById('wishlistCommissionNote');
+    if (note0) note0.innerHTML = '';
     return;
   }
   empty.style.display = 'none';
+  const note = document.getElementById('wishlistCommissionNote');
+  if (note) note.innerHTML = commissionNoteHtml();
   grid.innerHTML = wishlistItems.map((item, i) => {
     return '<div class="product-card">' +
-      '<a href="' + esc(item.url) + '" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;">' +
+      '<a href="' + esc(shopLink(item.url, 'saved')) + '" target="_blank" rel="' + shopRel(item.url) + '" style="text-decoration:none;color:inherit;">' +
         '<div class="product-image-wrap">' + makeImgHtml(item, 'w' + i) + '</div>' +
         '<div class="product-retailer">' + esc(item.retailer || '') + '</div>' +
         '<div class="product-name">' + esc(item.name || '') + '</div>' +
@@ -11184,6 +11388,7 @@ async function copyShoppingGuide() {
 const COMING_SOON_MODE = true;
 
 async function init() {
+  loadAffiliateConfig();   // which brands' links go through Awin (9 Dec 2026)
   openPaddleLinkIfPresent();
   // A gift link gets past the gate too: someone has paid for this person to
   // use the site, so "coming soon" would be the wrong thing to show them.
@@ -11579,6 +11784,7 @@ async function joinWaitlist() {
           <p class="wishlist-empty-sub">Tap the bookmark on any item in your results to save it here.</p>
           <button class="btn-next" onclick="goTo('screen-app')">Start searching</button>
         </div>
+        <div id="wishlistCommissionNote"></div>
         <div class="product-grid" id="wishlistItemsGrid"></div>
       </div>
 
@@ -11940,6 +12146,11 @@ async function joinWaitlist() {
         <p class="editorial-p">Yes, and that is deliberate. If a piece is not going to work for you, we would rather say so before you spend money than after — better for your wardrobe, and better for the quantity of clothing that gets shipped back and forth for no reason.</p>
       </div>
 
+      <div class="privacy-section">
+        <div class="privacy-heading">Do you earn money when I buy something?</div>
+        <p class="editorial-p">Sometimes.  Some shops pay us a small commission when you buy through a link from us, through affiliate networks such as Awin.  It costs you nothing extra, and it never changes what we recommend or the order we show it in: a piece has to suit you before we show it, whoever sells it.  We also earn from subscriptions, so we don't depend on you buying anything.  The same note sits above your results.</p>
+      </div>
+
       <!-- ─────────────────────────────────────────────────────────────────
            DRAFTED FOR THE LAUNCH FAQ — not live yet.
            Pre-launch visitors are not shopping, so this question has no
@@ -11996,6 +12207,7 @@ async function joinWaitlist() {
       <div class="privacy-section">
         <div class="privacy-heading">Will you tell me if something I've saved goes on sale?</div>
         <p class="editorial-p">Yes — if you're signed in, and the shop lets us look. Tap ♥ on any piece to save it, and about once a day we check that piece's page on the shop's own site. The first time we look, we simply note its price. After that we email you when it's at least 5% cheaper than it was, or when it was sold out — in the colour we suggested, where the shop shows colours separately — and has come back in stock. If the price keeps falling we'll tell you again, but only when it has dropped at least another 5%, so a slow slide doesn't fill your inbox.</p>
+        <p class="editorial-p">Found something yourself?  Run a Fit Check on a photo of it, and if the answer is yes, paste the link to the piece under the verdict.  We'll save it and watch it the same way.</p>
         <p class="editorial-p">You'll never get more than one of these emails a day; if several pieces change at once, they come together in one. They don't use any of your searches, and they're included whichever plan you're on.</p>
         <p class="editorial-p">A few honest limits. Some shops don't allow automated visits to their pages, and we can't watch pieces there. We see the price the shop's page shows, so a discount that needs a code, or only appears in your basket, may not reach us. And prices and sizes move quickly, so always check the shop's site before you buy. The price we quote is the one we last saw, in the shop's currency.</p>
         <p class="editorial-p">To stop watching a piece, remove it from Saved. To stop the emails altogether, switch off "Saved-piece emails" on your Profile, or use the link at the bottom of any of them — one tap, no questions.</p>

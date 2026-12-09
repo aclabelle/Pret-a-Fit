@@ -16,6 +16,7 @@
 
 import { addStats, shopOf } from '../lib/store.js';   // running totals for the weekly report (2 Dec 2026)
 import { gate, afterSearch, refundSearch } from '../lib/usage.js';
+import { affiliateConfig } from '../lib/affiliate.js';
 
 /* ── Abuse / cost protection ──────────────────────────────────────────────
    This endpoint spends real money on every call, so it should only answer
@@ -866,6 +867,17 @@ export function cleanProductUrl(url) {
   } catch { return url; }
 }
 
+// Why a pasted link can't be watched, in a word the app turns into a sentence.
+export function watchWhy(x) {
+  if (x.alive) return x.blocked ? 'blocked' : 'ok';
+  const r = String(x.reason || '');
+  if (r === 'bad url') return 'badurl';
+  if (/^sold out/.test(r)) return 'soldout';
+  if (/listing page/.test(r)) return 'listing';
+  if (/^redirected/.test(r)) return 'gone';
+  return 'notfound';
+}
+
 export async function checkProductPage(url, name, colour) {
   if (!isCheckableUrl(url)) return { url, alive: false, reason: 'bad url' };
   let r;
@@ -907,7 +919,8 @@ export async function checkProductPage(url, name, colour) {
     return { url, alive: false, reason: 'title "' + titleText.slice(0, 80) + '" ≠ "' + String(name).slice(0, 60) + '"' };
   }
   if (facts.isSoldOut) {
-    return { url, alive: false, reason: 'sold out in every size' };
+    return { url, alive: false, reason: 'sold out in every size', title: facts.ogTitle || facts.title,
+             image: cleanImageUrl(facts.image, r.url || url), price: facts.price, currency: facts.currency };
   }
   const hints = colourHints(r.url || url, colour);
   if (colourSoldOut(html, hints)) {
@@ -925,7 +938,7 @@ export async function checkProductPage(url, name, colour) {
   const photoColourUnsure = !colourImage && (hints.codes.length + hints.names.length) > 0 && hasSeveralColours(html);
   return { url, alive: true, reason: 'ok', stock: facts.stock,
            image: colourImage || cleanImageUrl(facts.image, r.url || url), photoColourUnsure,
-           price: facts.price, currency: facts.currency };
+           price: facts.price, currency: facts.currency, title: facts.ogTitle || facts.title };
 }
 
 // Reads a slice of the page as lowercase text. If all we have is a HEAD
@@ -958,6 +971,14 @@ export default async function handler(req, res) {
     image2Base64, image2MediaType, validateUrls, mode
   } = req.body;
   const shop = cleanShop(req.body.shop);
+
+  // ── Affiliate link settings for the app (added 9 Dec 2026) ──────────────
+  // Which brands' links go through Awin (see lib/affiliate.js).  Nothing
+  // secret: the publisher ID and advertiser IDs appear in every Awin link.
+  if (req.body.affiliateConfig) {
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    return res.status(200).json({ config: affiliateConfig() });
+  }
 
   // ── A photo that wouldn't display (added 29 Nov 2026) ────────────────────
   // The app reports product photos that failed both directly and through the
@@ -1005,13 +1026,19 @@ export default async function handler(req, res) {
     // With product names (the current frontend), read each page and check
     // it's really that product. Without them (an older cached frontend),
     // fall back to the original "does it load?" check.
+    // A link the person pasted after a "yes" Fit Check, to watch its price
+    // (9 Dec 2026).  One link; no name to match (the photo's description is
+    // too loose to compare with a shop's title), so the app shows the page's
+    // own title and asks them to confirm it's the piece.
+    const watchCheck = req.body.watchCheck === true && urls.length === 1;
     const results = await Promise.all(urls.map((u, i) =>
-      names && typeof names[i] === 'string' && names[i] ? checkProductPage(cleaned[i], names[i], colours[i]) : checkUrl(u)));
+      watchCheck ? checkProductPage(cleaned[i], '', colours[i])
+      : names && typeof names[i] === 'string' && names[i] ? checkProductPage(cleaned[i], names[i], colours[i]) : checkUrl(u)));
     results.forEach((x, i) => { x.sentUrl = urls[i]; if (cleaned[i] !== urls[i]) x.cleanUrl = cleaned[i]; });
     // Second opinion on the ones the shop wouldn't show us (see VERIFY_ON).
     let secondLine = '';
     const so = { asked: 0, confirmed: 0, removed: 0, unopened: 0, cost: 0 };
-    if (VERIFY_ON && names && process.env.ANTHROPIC_API_KEY) {
+    if (VERIFY_ON && names && !watchCheck && process.env.ANTHROPIC_API_KEY) {
       const toAsk = results.map((x, i) => ({ x, i })).filter(o => o.x.blocked).slice(0, MAX_VERIFY_PER_CHECK);
       if (toAsk.length) {
         const opinions = await Promise.all(toAsk.map(o => secondOpinion(o.x.url, names[o.i], req.body.gender, colours[o.i])));
@@ -1079,6 +1106,16 @@ export default async function handler(req, res) {
         so_asked: so.asked, so_confirmed: so.confirmed, so_removed: so.removed, so_unopened: so.unopened,
         cost_secondopinion: so.cost ? so.cost + 1e-9 : 0
       }, shops);
+    }
+    if (watchCheck) {
+      const x = results[0];
+      return res.status(200).json({ results: [Object.assign(
+        { url: x.sentUrl || x.url, alive: x.alive, checked: !x.blocked, why: watchWhy(x) },
+        x.cleanUrl ? { cleanUrl: x.cleanUrl } : {},
+        x.title ? { title: String(x.title).slice(0, 200) } : {},
+        x.price ? { price: String(x.price).slice(0, 20), currency: String(x.currency || '').slice(0, 5) } : {},
+        x.image ? { image: x.image } : {},
+        x.alive ? { stock: stockOf(x) } : {})] });
     }
     return res.status(200).json({ results: results.map(x => names
       ? Object.assign({ url: x.sentUrl || x.url, alive: x.alive, stock: stockOf(x), checked: !x.blocked },

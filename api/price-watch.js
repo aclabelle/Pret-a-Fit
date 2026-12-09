@@ -30,6 +30,7 @@
      WATCH_DRY_RUN    optional.  '1' = check and log, send nothing, save nothing.
    ──────────────────────────────────────────────────────────────────────── */
 
+import { affiliateConfig, affiliateLink } from '../lib/affiliate.js';
 import { createClerkClient } from '@clerk/backend';
 import { Resend } from 'resend';
 import { checkProductPage } from './search.js';
@@ -97,8 +98,10 @@ export function seenFrom(result) {
 
 const escH = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function buildAlertEmail(firstName, alerts, unsubscribeUrl) {
-  const list = alerts.slice(0, MAX_IN_EMAIL);
+export function buildAlertEmail(firstName, alerts, unsubscribeUrl, cfg = affiliateConfig()) {
+  // Links to approved brands go through Awin (lib/affiliate.js), so the
+  // email says so beside them (added 9 Dec 2026).
+  const list = alerts.slice(0, MAX_IN_EMAIL).map(a => Object.assign({}, a, { url: affiliateLink(a.url, 'email', cfg) }));
   const one = list.length === 1 ? list[0] : null;
   const subject = one
     ? (one.alert.type === 'price' ? 'Now ' + money(one.alert.now, one.alert.currency) + ': ' + one.item.name : 'Back in stock: ' + one.item.name)
@@ -109,8 +112,9 @@ export function buildAlertEmail(firstName, alerts, unsubscribeUrl) {
   const hello = 'Hi' + (firstName ? ' ' + firstName : '') + ',';
   const intro = one ? 'Something you saved on Prêt-à-Fit has changed:' : 'A few things you saved on Prêt-à-Fit have changed:';
   const close = 'Prices and stock change quickly, so check your size' + (list.some(a => a.item.colour) ? ' and colour' : '') + ' on the shop\'s site before you buy.';
+  const commission = 'If you buy through these links, we may earn a small commission from the shop.  It never changes what we recommend.';
   const foot = "You're getting this because you saved these pieces.  To stop these emails: " + unsubscribeUrl;
-  const text = [hello, intro, ...list.map(a => '• ' + lineFor(a) + '\n  ' + a.url), close, '—\nPrêt-à-Fit · ' + SITE, foot].join('\n\n');
+  const text = [hello, intro, ...list.map(a => '• ' + lineFor(a) + '\n  ' + a.url), close, commission, '—\nPrêt-à-Fit · ' + SITE, foot].join('\n\n');
   const html =
     '<div style="background:#F5F0E8;padding:32px 16px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;">' +
     '<div style="max-width:520px;margin:0 auto;background:#F9F6F0;border:0.5px solid #EDE6D6;padding:32px 28px;color:#3D3530;">' +
@@ -118,8 +122,9 @@ export function buildAlertEmail(firstName, alerts, unsubscribeUrl) {
     '<p style="margin:0 0 16px;font-size:15px;line-height:1.7;">' + escH(hello) + '</p>' +
     '<p style="margin:0 0 16px;font-size:15px;line-height:1.7;">' + escH(intro) + '</p>' +
     list.map(a => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;padding-left:12px;border-left:2px solid #C4A882;">' +
-      escH(lineFor(a)) + '<br><a href="' + escH(a.url) + '" style="color:#8B6F47;font-size:13px;">See it on ' + escH(a.item.retailer || 'the shop\'s site') + ' →</a></p>').join('') +
+      escH(lineFor(a)) + '<br><a href="' + escH(a.url) + '" rel="sponsored" style="color:#8B6F47;font-size:13px;">See it on ' + escH(a.item.retailer || 'the shop\'s site') + ' →</a></p>').join('') +
     '<p style="margin:16px 0 0;font-size:13px;line-height:1.7;color:#8B6F47;">' + escH(close) + '</p>' +
+    '<p style="margin:10px 0 0;font-size:12px;line-height:1.7;color:#8B6F47;">' + escH(commission) + '</p>' +
     '</div>' +
     '<p style="max-width:520px;margin:16px auto 0;font-size:11px;line-height:1.7;color:#8B6F47;text-align:center;">You\'re getting this because you saved these pieces on Prêt-à-Fit.  ' +
     '<a href="' + escH(unsubscribeUrl) + '" style="color:#8B6F47;">Stop these emails</a></p></div>';
