@@ -98,10 +98,12 @@ export function seenFrom(result) {
 
 const escH = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function buildAlertEmail(firstName, alerts, unsubscribeUrl, cfg = affiliateConfig()) {
-  // Links to approved brands go through Awin (lib/affiliate.js), so the
-  // email says so beside them (added 9 Dec 2026).
-  const list = alerts.slice(0, MAX_IN_EMAIL).map(a => Object.assign({}, a, { url: affiliateLink(a.url, 'email', cfg) }));
+export function buildAlertEmail(firstName, alerts, unsubscribeUrl, cfg = affiliateConfig(), consent = '') {
+  // Links to approved brands go through Awin (lib/affiliate.js) — only if the
+  // person agreed on the site (UK/EU) or doesn't need to (elsewhere); the app
+  // keeps their answer on their account as affiliateConsent.  Otherwise the
+  // shop's own link.  The commission note is there either way (9 Dec 2026).
+  const list = alerts.slice(0, MAX_IN_EMAIL).map(a => Object.assign({}, a, { url: affiliateLink(a.url, 'email', cfg, consent) }));
   const one = list.length === 1 ? list[0] : null;
   const subject = one
     ? (one.alert.type === 'price' ? 'Now ' + money(one.alert.now, one.alert.currency) + ': ' + one.item.name : 'Back in stock: ' + one.item.name)
@@ -182,7 +184,8 @@ export async function GET(request) {
         const user = await clerk.users.getUser(uid);
         const to = user.primaryEmailAddress?.emailAddress || user.emailAddresses?.[0]?.emailAddress;
         if (!to) continue;
-        const email = buildAlertEmail(user.firstName || '', alerts, offLink(uid));
+        const consent = String(((user.unsafeMetadata || {}).affiliateConsent || {}).choice || '');
+        const email = buildAlertEmail(user.firstName || '', alerts, offLink(uid), affiliateConfig(), consent);
         const { error } = await resend.emails.send({ from, to, replyTo: SUPPORT, subject: email.subject, text: email.text, html: email.html });
         if (error) throw new Error(error.message || JSON.stringify(error));
         lists[uid].lastEmailDay = today;

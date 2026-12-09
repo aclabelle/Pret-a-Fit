@@ -1558,6 +1558,16 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   color: var(--charcoal);
   line-height: 1.6;
 }
+/* Cookie banner for links to shops — UK/EU (9 Dec 2026).  Accept and Reject
+   are deliberately identical: neither may be more prominent. */
+.consent-banner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9000; background: var(--mist); border-top: 0.5px solid var(--dust); padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: center; }
+.consent-banner p { margin: 0; flex: 1 1 420px; max-width: 760px; font-size: 12.5px; line-height: 1.6; color: var(--charcoal); }
+.consent-banner a { color: var(--bark); }
+.consent-btns { display: flex; gap: 10px; flex: 0 0 auto; }
+.consent-btn { min-width: 110px; padding: 10px 18px; background: var(--parchment); color: var(--ink); border: 0.5px solid var(--ink); font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; cursor: pointer; font-family: inherit; }
+.consent-btn:hover { background: var(--linen); }
+.sf-cookie { background: none; border: none; padding: 0; font-family: inherit; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--bark); cursor: pointer; }
+#screen-hero .sf-cookie { color: var(--parchment); opacity: 0.6; }
 /* Commission note above results and Saved (9 Dec 2026) */
 .commission-note { font-size: 11.5px; line-height: 1.6; color: var(--bark); margin: -0.5rem 0 1.25rem; }
 /* Watch a piece after a "yes" Fit Check (9 Dec 2026) */
@@ -4078,7 +4088,9 @@ const SOCIAL_LINKS = [
 const SOCIAL_FOOTER_SCREENS = ['screen-hero', 'screen-app', 'screen-profile', 'screen-wishlist', 'screen-about', 'screen-contact', 'screen-gift', 'screen-faq'];
 function addSocialFooters() {
   const html = '<div class="social-footer"><span class="sf-label">Follow us</span>' +
-    SOCIAL_LINKS.map(l => '<a href="' + l.url + '" target="_blank" rel="noopener">' + l.label + '</a>').join('') + '</div>';
+    SOCIAL_LINKS.map(l => '<a href="' + l.url + '" target="_blank" rel="noopener">' + l.label + '</a>').join('') +
+    // Shown only for UK/EU visitors once affiliate links are on (9 Dec 2026).
+    '<button class="sf-cookie" style="display:none" onclick="maybeShowConsentBanner(true)">Cookie settings</button></div>';
   SOCIAL_FOOTER_SCREENS.forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.querySelector(':scope > .social-footer')) el.insertAdjacentHTML('beforeend', html);
@@ -5208,6 +5220,7 @@ async function enterApp() {
   if (clerkInstance && clerkInstance.user) {
     await loadProfileFromClerk();
     forgetGuestProfile();   // it's in their account now
+    adoptAccountConsent(); refreshShopLinks(); syncConsentWithAccount();
   } else {
     rememberGuestProfile();
   }
@@ -5654,6 +5667,15 @@ async function shareItem(idx) {
    saved link, the shared link and the price watch all keep the shop's own
    address; only the tap goes through Awin.  Ref says where the tap was. */
 let affiliateCfg = null;
+// Consent (9 Dec 2026): UK and EU visitors are asked first (Accept / Reject,
+// equally prominent).  Until they accept, or if they reject, links go
+// straight to the shop — no Awin, no cookie, no commission.  When they
+// accept, Awin links carry &cons=1 (Awin's Consent Signals).  Outside the UK
+// and EU there's no banner.  If the country is unknown, we ask.  The answer
+// is kept on this device (and on their account if signed in, so the price
+// emails follow it); "Cookie settings" at the bottom of the app changes it.
+let consentRegion = true;
+const CONSENT_KEY = 'pf_affiliate_consent';
 
 async function loadAffiliateConfig() {
   try {
@@ -5661,7 +5683,95 @@ async function loadAffiliateConfig() {
       body: JSON.stringify({ affiliateConfig: true }) });
     const d = await r.json();
     affiliateCfg = d && d.config && d.config.awin && Array.isArray(d.config.awin.advertisers) ? d.config : null;
+    consentRegion = !(d && d.consentRegion === false);
   } catch (e) { affiliateCfg = null; }
+  adoptAccountConsent();
+  refreshShopLinks();
+  updateCookieSettingsLinks();
+  maybeShowConsentBanner();
+  syncConsentWithAccount();
+}
+
+function storedConsent() {
+  try {
+    const v = JSON.parse(localStorage.getItem(CONSENT_KEY) || 'null');
+    return v && (v.choice === 'yes' || v.choice === 'no') ? v.choice : '';
+  } catch (e) { return ''; }
+}
+
+/* 'yes' (agreed), 'notneeded' (outside the UK/EU), or '' (not yet / no). */
+function affiliateConsent() {
+  if (!consentRegion) return 'notneeded';
+  return storedConsent() === 'yes' ? 'yes' : '';
+}
+
+/* A member on a new device: use the answer they gave before. */
+function adoptAccountConsent() {
+  if (!consentRegion || storedConsent()) return;
+  const acc = clerkInstance && clerkInstance.user && (clerkInstance.user.unsafeMetadata || {}).affiliateConsent;
+  if (acc && (acc.choice === 'yes' || acc.choice === 'no')) {
+    try { localStorage.setItem(CONSENT_KEY, JSON.stringify({ choice: acc.choice, at: acc.at || new Date().toISOString() })); } catch (e) {}
+    const b = document.getElementById('consentBanner');
+    if (b) b.remove();
+  }
+}
+
+/* Keep the account in step, so price emails follow the same answer. */
+async function syncConsentWithAccount() {
+  if (!clerkInstance || !clerkInstance.user) return;
+  const want = consentRegion ? storedConsent() : 'notneeded';
+  if (!want) return;
+  const meta = clerkInstance.user.unsafeMetadata || {};
+  const had = meta.affiliateConsent && meta.affiliateConsent.choice;
+  if (had === want) return;
+  // Visiting from outside the UK/EU never replaces a real yes or no.
+  if (want === 'notneeded' && (had === 'yes' || had === 'no')) return;
+  try {
+    await clerkInstance.user.update({ unsafeMetadata: { ...clerkInstance.user.unsafeMetadata,
+      affiliateConsent: { choice: want, at: new Date().toISOString() } } });
+  } catch (e) {}
+}
+
+function setAffiliateConsent(choice) {
+  try { localStorage.setItem(CONSENT_KEY, JSON.stringify({ choice: choice === 'yes' ? 'yes' : 'no', at: new Date().toISOString() })); } catch (e) {}
+  const b = document.getElementById('consentBanner');
+  if (b) b.remove();
+  refreshShopLinks();
+  syncConsentWithAccount();
+}
+
+function maybeShowConsentBanner(force) {
+  if (!affiliateCfg || !consentRegion) return;
+  if (!force && storedConsent()) return;
+  const gate = document.getElementById('screen-comingsoon');
+  if (!force && gate && gate.classList.contains('active')) return;
+  if (document.getElementById('consentBanner')) return;
+  const el = document.createElement('div');
+  el.id = 'consentBanner';
+  el.className = 'consent-banner';
+  el.setAttribute('role', 'region');
+  el.setAttribute('aria-label', 'Cookies on links to shops');
+  el.innerHTML = '<p><strong>Links to shops, and cookies.</strong>  Some of our links to shops go through Awin, an affiliate network.  ' +
+    'If you accept, Awin and the shop set a cookie when you tap through, so the shop can pay us a small commission if you buy.  ' +
+    'Either way the links work and our recommendations are the same.  <a href="/privacy.html">Privacy policy</a></p>' +
+    '<div class="consent-btns"><button class="consent-btn" onclick="setAffiliateConsent(\'yes\')">Accept</button>' +
+    '<button class="consent-btn" onclick="setAffiliateConsent(\'no\')">Reject</button></div>';
+  document.body.appendChild(el);
+}
+
+/* "Cookie settings" at the bottom of the app — only where there's a choice to make. */
+function updateCookieSettingsLinks() {
+  const show = !!(affiliateCfg && consentRegion);
+  document.querySelectorAll('.sf-cookie').forEach(b => { b.style.display = show ? '' : 'none'; });
+}
+
+/* Re-point links already on screen after a choice (or once settings load). */
+function refreshShopLinks() {
+  document.querySelectorAll('a[data-shop-url]').forEach(a => {
+    const u = a.getAttribute('data-shop-url');
+    a.setAttribute('href', shopLink(u, a.getAttribute('data-ref') || ''));
+    a.setAttribute('rel', shopRel(u));
+  });
 }
 
 function affiliateAdvertiser(url) {
@@ -5683,15 +5793,18 @@ function affiliateAdvertiser(url) {
 function shopLink(url, ref) {
   if (typeof url !== 'string' || !url) return url;
   if (/^https?:\/\/(www\.)?awin1\.com\//i.test(url)) return url;
+  const consent = affiliateConsent();
+  if (!consent) return url;                       // not agreed (UK/EU): the shop's own link
   const a = affiliateAdvertiser(url);
   if (!a) return url;
   return 'https://www.awin1.com/cread.php?awinmid=' + a.mid + '&awinaffid=' + affiliateCfg.awin.pub +
+    (consent === 'yes' ? '&cons=1' : '') +
     (ref ? '&clickref=' + String(ref).replace(/[^a-z0-9_-]/gi, '') : '') + '&ued=' + encodeURIComponent(url);
 }
 
 /* rel for a shop link: "sponsored" when it goes through Awin. */
 function shopRel(url) {
-  return affiliateAdvertiser(url) ? 'sponsored noopener' : 'noopener';
+  return affiliateConsent() && affiliateAdvertiser(url) ? 'sponsored noopener' : 'noopener';
 }
 
 /* Above every set of results and the Saved list — shown whether or not a
@@ -5705,7 +5818,7 @@ function renderProducts(items, offset=0) {
   return items.map((item, i) => {
     const idx = offset + i;
     return `<div class="product-card">
-      <a href="${esc(shopLink(item.url, 'search'))}" target="_blank" rel="${shopRel(item.url)}" style="text-decoration:none;color:inherit;">
+      <a href="${esc(shopLink(item.url, 'search'))}" data-shop-url="${esc(item.url)}" data-ref="search" target="_blank" rel="${shopRel(item.url)}" style="text-decoration:none;color:inherit;">
         <div class="product-image-wrap">${makeImgHtml(item, idx)}</div>
         <div class="product-retailer">${esc(item.retailer)}</div>
         <div class="product-name">${esc(item.name)}</div>
@@ -10290,7 +10403,7 @@ function renderWishlistItems() {
   if (note) note.innerHTML = commissionNoteHtml();
   grid.innerHTML = wishlistItems.map((item, i) => {
     return '<div class="product-card">' +
-      '<a href="' + esc(shopLink(item.url, 'saved')) + '" target="_blank" rel="' + shopRel(item.url) + '" style="text-decoration:none;color:inherit;">' +
+      '<a href="' + esc(shopLink(item.url, 'saved')) + '" data-shop-url="' + esc(item.url) + '" data-ref="saved" target="_blank" rel="' + shopRel(item.url) + '" style="text-decoration:none;color:inherit;">' +
         '<div class="product-image-wrap">' + makeImgHtml(item, 'w' + i) + '</div>' +
         '<div class="product-retailer">' + esc(item.retailer || '') + '</div>' +
         '<div class="product-name">' + esc(item.name || '') + '</div>' +
@@ -11490,6 +11603,8 @@ async function init() {
     // Hide the sign-in link — they are already signed in
     if (heroSignIn) heroSignIn.style.display = 'none';
     forgetGuestProfile();
+    // Affiliate consent: use / keep in step with their account (9 Dec 2026).
+    adoptAccountConsent(); refreshShopLinks(); syncConsentWithAccount();
   } else if (!backFromGoogle) {
     restoreGuestProfile();
   }
@@ -12148,7 +12263,7 @@ async function joinWaitlist() {
 
       <div class="privacy-section">
         <div class="privacy-heading">Do you earn money when I buy something?</div>
-        <p class="editorial-p">Sometimes.  Some shops pay us a small commission when you buy through a link from us, through affiliate networks such as Awin.  It costs you nothing extra, and it never changes what we recommend or the order we show it in: a piece has to suit you before we show it, whoever sells it.  We also earn from subscriptions, so we don't depend on you buying anything.  The same note sits above your results.</p>
+        <p class="editorial-p">Sometimes.  Some shops pay us a small commission when you buy through a link from us, through affiliate networks such as Awin.  It costs you nothing extra, and it never changes what we recommend or the order we show it in: a piece has to suit you before we show it, whoever sells it.  We also earn from subscriptions, so we don't depend on you buying anything.  The same note sits above your results.  In the UK and EU, we ask before any of these links can set a cookie; if you say no, they go straight to the shop.  "Cookie settings" at the bottom of the page changes your answer.</p>
       </div>
 
       <!-- ─────────────────────────────────────────────────────────────────

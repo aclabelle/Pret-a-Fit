@@ -16,7 +16,7 @@
 
 import { addStats, shopOf } from '../lib/store.js';   // running totals for the weekly report (2 Dec 2026)
 import { gate, afterSearch, refundSearch } from '../lib/usage.js';
-import { affiliateConfig } from '../lib/affiliate.js';
+import { affiliateConfig, consentNeeded } from '../lib/affiliate.js';
 
 /* ── Abuse / cost protection ──────────────────────────────────────────────
    This endpoint spends real money on every call, so it should only answer
@@ -975,9 +975,13 @@ export default async function handler(req, res) {
   // ── Affiliate link settings for the app (added 9 Dec 2026) ──────────────
   // Which brands' links go through Awin (see lib/affiliate.js).  Nothing
   // secret: the publisher ID and advertiser IDs appear in every Awin link.
+  // consentRegion: whether this visitor is in the UK or EU (from Vercel's
+  // country header), so the app knows to ask before using Awin links.
+  // "private" so a shared cache never hands one country's answer to another.
   if (req.body.affiliateConfig) {
-    res.setHeader('Cache-Control', 'public, max-age=300');
-    return res.status(200).json({ config: affiliateConfig() });
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    return res.status(200).json({ config: affiliateConfig(),
+      consentRegion: consentNeeded(req.headers['x-vercel-ip-country']) });
   }
 
   // ── A photo that wouldn't display (added 29 Nov 2026) ────────────────────
