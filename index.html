@@ -16,6 +16,12 @@
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- Add to home screen (9 Dec 2026): manifest.webmanifest + icon-192.png in the
+     main folder.  "minimal-ui", not "standalone", on purpose: on iPhones it
+     opens in Safari, so Google sign-in keeps working (it can fail inside
+     standalone home-screen apps there). -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Prêt-à-Fit">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Prêt-à-Fit">
 <meta property="og:url" content="https://pret-a-fit.com/">
@@ -320,6 +326,13 @@ html, body {
   font-family: system-ui, sans-serif;
 }
 .btn-skip:hover { color: var(--charcoal); }
+
+/* ── Sign-up progress bar (9 Dec 2026) ── */
+.step-progress { width: 100%; max-width: 560px; margin: 0 auto; padding: 1.25rem 1.5rem 0; box-sizing: border-box; }
+.step-track { height: 2px; background: var(--linen); width: 100%; }
+.step-fill { height: 2px; background: var(--bark); transition: width 0.4s ease; }
+.step-label { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--dust); margin-top: 8px; text-align: center; }
+.from-profile .step-progress { display: none; }
 
 /* ── Progress dots ── */
 .progress-dots {
@@ -1545,6 +1558,17 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   color: var(--charcoal);
   line-height: 1.6;
 }
+/* Share button, matching the ♡ beside it (9 Dec 2026) */
+.share-btn { width: 28px; height: 28px; border: 0.5px solid var(--dust); background: transparent; color: var(--charcoal); cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0; }
+.share-btn:hover { background: var(--linen); }
+/* One-tap refinements (9 Dec 2026) */
+.refine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 2rem 0 0; padding-top: 1.25rem; border-top: 0.5px solid var(--linen); }
+.refine-label { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--dust); margin-right: 4px; }
+.refine-note { flex-basis: 100%; font-size: 11px; color: var(--dust); margin: 4px 0 0; }
+/* Search progress (9 Dec 2026) */
+.search-progress { align-items: flex-start; text-align: left; }
+.search-progress .sp-line { font-size: 14px; color: var(--ink); line-height: 1.6; }
+.search-progress .sp-note { font-size: 12px; color: var(--dust); line-height: 1.6; margin-top: 4px; max-width: 420px; }
 .quiz-analysing {
   display: flex;
   align-items: center;
@@ -2456,6 +2480,7 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
     <div class="hero-logo">prêt-à-<em>fit</em></div>
     <div class="hero-tagline">Style that fits. In every sense.</div>
     <button class="btn-primary" id="heroBeginBtn" onclick="startOnboarding()">Begin</button>
+    <button id="heroStartAgain" onclick="forgetMeOnThisDevice()" style="display:none;margin:10px auto 0;background:none;border:none;color:var(--dust);font-size:11px;letter-spacing:0.12em;cursor:pointer;text-decoration:underline;">Not you?  Start again</button>
     <div style="margin-top:1.5rem;">
       <button id="heroSignInLink" onclick="goToSignIn('screen-app')" style="background:none;border:none;color:var(--dust);font-size:11px;letter-spacing:0.16em;text-transform:uppercase;cursor:pointer;opacity:0.8;transition:opacity 0.2s;" onmouseover="this.style.opacity='1'" onmouseout="this.style.opacity='0.8'">Already have an account? Sign in</button>
     </div>
@@ -4101,15 +4126,40 @@ function showScreen(id) {
   window.scrollTo(0, 0);
 }
 
+/* Sign-up progress (9 Dec 2026).  Seven steps; the body and colour quiz and
+   hand-pick screens count as their step, not extra ones (the old dots had
+   nine, and none lit up on the quiz screens).  A "Step 3 of 7" bar sits at
+   the top of each sign-up screen, where it's seen without scrolling; the
+   dots at the bottom match it.  Hidden when a quiz is opened from the
+   Profile (.from-profile). */
+const ONBOARDING_STEP = {
+  'screen-gender': 1, 'screen-body': 2, 'screen-body-manual': 2, 'screen-body-quiz': 2,
+  'screen-colour': 3, 'screen-colour-manual': 3, 'screen-colour-quiz': 3,
+  'screen-style': 4, 'screen-muses': 5, 'screen-retailers': 6, 'screen-sizing': 7
+};
+const ONBOARDING_STEPS = 7;
+
 function updateDots(screenId) {
-  const idx = ONBOARDING_SCREENS.indexOf(screenId);
-  ONBOARDING_SCREENS.forEach((sid, i) => {
-    const container = document.getElementById('dots-' + sid.replace('screen-',''));
-    if (!container) return;
-    container.innerHTML = ONBOARDING_SCREENS.map((_, j) =>
-      `<div class="dot ${j === idx ? 'active' : ''}"></div>`
-    ).join('');
-  });
+  const step = ONBOARDING_STEP[screenId];
+  if (!step) return;
+  const screen = document.getElementById(screenId);
+  if (screen) {
+    let bar = screen.querySelector(':scope > .step-progress');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'step-progress';
+      bar.innerHTML = '<div class="step-track"><div class="step-fill"></div></div><div class="step-label"></div>';
+      screen.insertBefore(bar, screen.firstChild);
+    }
+    bar.querySelector('.step-fill').style.width = Math.round(step / ONBOARDING_STEPS * 100) + '%';
+    bar.querySelector('.step-label').textContent = 'Step ' + step + ' of ' + ONBOARDING_STEPS +
+      (step === ONBOARDING_STEPS ? ' — the last one' : '');
+  }
+  const dots = document.getElementById('dots-' + screenId.replace('screen-', ''));
+  if (dots) {
+    dots.innerHTML = Array.from({ length: ONBOARDING_STEPS }, (_, j) =>
+      `<div class="dot ${j + 1 === step ? 'active' : ''}"></div>`).join('');
+  }
 }
 
 function startOnboarding() { goTo('screen-gender'); }
@@ -4820,8 +4870,32 @@ function completeOnboarding() {
 }
 
 /* ── Clerk: save & load profile ── */
+/* The profile fields we keep between visits — in Clerk for members, and on
+   the person's own device for guests (see rememberGuestProfile). */
+function profileForSaving() {
+  return {
+    gender: profile.gender,
+    body: profile.body,
+    colourMethod: profile.colourMethod,
+    colourTone: profile.colourTone,
+    colourSeason: profile.colourSeason,
+    vibes: profile.vibes,
+    muses: profile.muses,
+    retailers: profile.retailers,
+    sizeSystem: profile.sizeSystem,
+    size: profile.size,
+    location: profile.location,
+    height: profile.height,
+    dueMonth: profile.dueMonth,
+    billingEmails: profile.billingEmails,
+    currency: profile.currency || '',
+    avoid: profile.avoid || []
+  };
+}
+
 async function saveProfileToClerk() {
-  if (!clerkInstance || !clerkInstance.user) return;
+  // Guests: keep it on this device instead (9 Dec 2026).
+  if (!clerkInstance || !clerkInstance.user) { rememberGuestProfile(); return; }
   try {
     await clerkInstance.user.update({
       unsafeMetadata: {
@@ -4829,29 +4903,76 @@ async function saveProfileToClerk() {
         // search count, subscription status). Without this line, saving the
         // profile would wipe all of it.
         ...clerkInstance.user.unsafeMetadata,
-        pretafit_profile: {
-          gender: profile.gender,
-          body: profile.body,
-          colourMethod: profile.colourMethod,
-          colourTone: profile.colourTone,
-          colourSeason: profile.colourSeason,
-          vibes: profile.vibes,
-          muses: profile.muses,
-          retailers: profile.retailers,
-          sizeSystem: profile.sizeSystem,
-          size: profile.size,
-          location: profile.location,
-          height: profile.height,
-          dueMonth: profile.dueMonth,
-          billingEmails: profile.billingEmails,
-          currency: profile.currency || '',
-          avoid: profile.avoid || []
-        }
+        pretafit_profile: profileForSaving()
       }
     });
   } catch(e) {
     console.warn('Could not save profile to Clerk:', e);
   }
+}
+
+/* ── Guests remembered on their own device (9 Dec 2026) ──
+   Until now a guest who closed the tab lost all eight sign-up screens.  Their
+   answers are now kept in this browser's own storage — never sent to us — and
+   offered back next visit ("Welcome back — continue").  Removed when they
+   sign in (it's in their account then), when they tap "Forget me on this
+   device" on the Profile, or after 180 days unused.  Only the profile: no
+   photos, searches or results. */
+const GUEST_PROFILE_KEY = 'pf_guest_profile';
+const GUEST_PROFILE_DAYS = 180;
+
+function rememberGuestProfile() {
+  if (clerkInstance && clerkInstance.user) return;
+  if (!profile.gender) return;
+  try { localStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify({ savedAt: Date.now(), profile: profileForSaving() })); } catch (e) {}
+}
+
+function readGuestProfile() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(GUEST_PROFILE_KEY) || 'null');
+    if (!raw || !raw.profile || !raw.profile.gender) return null;
+    if (!raw.savedAt || Date.now() - raw.savedAt > GUEST_PROFILE_DAYS * 86400000) { forgetGuestProfile(); return null; }
+    return raw.profile;
+  } catch (e) { return null; }
+}
+
+function forgetGuestProfile() {
+  try { localStorage.removeItem(GUEST_PROFILE_KEY); } catch (e) {}
+}
+
+/* Next visit, not signed in: put their answers back and offer to carry on. */
+function restoreGuestProfile() {
+  if (profile.gender) return false;
+  const saved = readGuestProfile();
+  if (!saved) return false;
+  Object.assign(profile, saved);
+  if (!Array.isArray(profile.avoid)) profile.avoid = [];
+  if (!Array.isArray(profile.vibes)) profile.vibes = [];
+  if (!Array.isArray(profile.muses)) profile.muses = [];
+  if (!Array.isArray(profile.retailers)) profile.retailers = [];
+  migrateLegacyBody();
+  applyDefaultCurrency();
+  seedAlwaysAvoid();
+  try { repaintQuizFromProfile(); } catch (e) {}
+  const heroBtn = document.getElementById('heroBeginBtn');
+  if (heroBtn) {
+    heroBtn.textContent = 'Welcome back — continue';
+    heroBtn.onclick = () => goTo('screen-app');
+  }
+  const again = document.getElementById('heroStartAgain');
+  if (again) again.style.display = 'block';
+  return true;
+}
+
+/* "Forget me on this device" (Profile) and "Not you? Start again" (home). */
+function forgetMeOnThisDevice() {
+  forgetGuestProfile();
+  clearPersonalState();
+  const heroBtn = document.getElementById('heroBeginBtn');
+  if (heroBtn) { heroBtn.textContent = 'Begin'; heroBtn.onclick = startOnboarding; }
+  const again = document.getElementById('heroStartAgain');
+  if (again) again.style.display = 'none';
+  goTo('screen-hero');
 }
 
 async function loadProfileFromClerk() {
@@ -5079,6 +5200,9 @@ async function enterApp() {
   // Always reload profile from Clerk after sign-in so UI reflects logged-in state
   if (clerkInstance && clerkInstance.user) {
     await loadProfileFromClerk();
+    forgetGuestProfile();   // it's in their account now
+  } else {
+    rememberGuestProfile();
   }
   applyDefaultCurrency();
   if (dest === 'screen-profile') {
@@ -5142,7 +5266,7 @@ function clearPersonalState() {
     occasionParent: '', occasionChild: '', climate: '',
     currency: 'USD', priceMin: '', priceMax: '',
     localOnly: false, exclusions: [], feedback: [],
-    specificItem: '', wearWhen: '',
+    specificItem: '', wearWhen: '', refine: null,
     // Uploaded photographs — of garments, but also of whatever the person
     // happened to photograph.
     shopLookPhoto: null, pairingPhoto: null, fitCheckPhoto: null
@@ -5491,6 +5615,30 @@ function elegantPlaceholder(retailer) {
   </div>`;
 }
 
+/* Share a piece (9 Dec 2026): the phone's own share sheet (WhatsApp,
+   Messages…) where there is one, otherwise the link is copied.  The message
+   names the piece and the shop, links to the shop's page, and mentions us. */
+async function shareItem(idx) {
+  const it = allItems[idx];
+  if (!it || !it.url) return;
+  const what = [it.name, it.retailer, it.price].filter(Boolean).join(' · ');
+  const credit = 'Found with Prêt-à-Fit, the AI stylist: pret-a-fit.com';
+  const thanks = document.getElementById('thanks' + idx);
+  const say = (msg) => { if (thanks) { thanks.className = 'feedback-thanks show'; thanks.textContent = msg; } };
+  if (navigator.share) {
+    try { await navigator.share({ title: it.name || 'Prêt-à-Fit', text: what + '\n' + credit, url: it.url }); }
+    catch (e) { /* closed the share sheet — nothing to do */ }
+    return;
+  }
+  const text = what + '\n' + it.url + '\n\n' + credit;
+  try {
+    await navigator.clipboard.writeText(text);
+    say('Link copied — paste it into a message.');
+  } catch (e) {
+    say('Copy this link to share it: ' + it.url);
+  }
+}
+
 /* ── Render products ── */
 function renderProducts(items, offset=0) {
   return items.map((item, i) => {
@@ -5512,6 +5660,8 @@ function renderProducts(items, offset=0) {
         <button class="shop-more-btn" onclick="runShopMore(${idx}, 'similar')">More like this</button>
         <button class="shop-more-btn" onclick="runShopMore(${idx}, 'pairs')">Pieces that go with this</button>
         <p class="shop-more-note">Searches only ${esc(item.retailer || 'this shop')} and counts as one search.  Smaller shops may only have a few matches.</p>
+        ${shopSearch && shopSearch.item ? '' : `<button class="shop-more-btn" onclick="refineSearch('similar', ${idx})">Similar from other shops</button>
+        <p class="shop-more-note">Looks everywhere except ${esc(item.retailer || 'this shop')}, and counts as one search.</p>`}
       </div>` : ''}
       <div class="product-details" id="d${idx}">
         ${item.whyItWorks?`<div class="product-detail-row"><span class="product-detail-label">Why it works</span>${esc(item.whyItWorks)}</div>`:''}
@@ -5523,6 +5673,7 @@ function renderProducts(items, offset=0) {
         <button class="feedback-btn" id="up${idx}" onclick="giveFeedback(${idx},'up')" title="Yes">👍</button>
         <button class="feedback-btn" id="down${idx}" onclick="giveFeedback(${idx},'down')" title="No">👎</button>
         <button class="wishlist-save-btn" id="save${idx}" onclick="toggleWishlistItem(${idx})" title="Save to wishlist">♡</button>
+        ${item.url ? `<button class="share-btn" onclick="shareItem(${idx})" title="Share" aria-label="Share this piece">↗</button>` : ''}
       </div>
       <div class="feedback-thanks" id="thanks${idx}"></div>
     </div>`;
@@ -6230,7 +6381,8 @@ async function runShopMore(idx, kind) {
   const shopName = shopSearch.name;
   const back = `<button class="shop-back-btn" onclick="backToResults()">← Back to your results</button>`;
   const heading = kind === 'pairs' ? 'To go with ' + item.name : 'More like ' + item.name;
-  area.innerHTML = `${back}<div class="status-msg"><div class="spinner"></div>Looking through ${esc(shopName)}…</div>`;
+  area.innerHTML = back;
+  const progress = startSearchProgress(area, { shop: esc(shopName) });
   try { area.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
 
   try {
@@ -6245,10 +6397,7 @@ async function runShopMore(idx, kind) {
     searchTicket = data.ticket || '';
     const rawItems = parseItems(data.result);
 
-    const statusEl = document.createElement('p');
-    statusEl.className = 'status-msg';
-    area.innerHTML = back;
-    area.appendChild(statusEl);
+    const statusEl = progress.el;
     const items = await verifyAndFill(rawItems, RESULTS_NARROW, buildShopMorePrompt, statusEl);
     reportSearchDone('shopmore', items.length);
 
@@ -6289,6 +6438,7 @@ function backToResults() {
   allItems = prev.items;
   session.feedback = prev.feedback || [];
   shopSearch = prev.shop || null;
+  if ('refine' in prev) session.refine = prev.refine || null;
   try { area.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
 }
 
@@ -7722,6 +7872,57 @@ function isOccasionSearch() {
 }
 function resultsTarget() { return isOccasionSearch() ? RESULTS_OCCASION : RESULTS_NARROW; }
 
+/* What people see while a search runs (9 Dec 2026).  It used to be a spinner
+   and "Finding your edit…" for up to a minute, which can look frozen.  Now
+   the line moves through what is really happening, with a note on how long
+   it takes.  Stages: 'searching' (the AI searching shops — lines change with
+   time), 'checking' (our link, stock and colour checks), 'replacing' (a
+   top-up round).  The timer stops by itself once the results replace it. */
+function startSearchProgress(container, opts) {
+  opts = opts || {};
+  const el = document.createElement('div');
+  el.className = 'status-msg search-progress';
+  el.innerHTML = '<div class="spinner"></div><div><div class="sp-line"></div>' +
+    '<div class="sp-note">This usually takes under a minute — we check every link, and your size and colour, before showing you anything.</div></div>';
+  container.appendChild(el);
+  const line = el.querySelector('.sp-line');
+  const where = (profile.location || '').trim();
+  const first = opts.shop ? `Looking through ${opts.shop}…`
+    : opts.look ? 'Looking for pieces like the one in your photo…'
+    : where ? `Searching shops that deliver to ${where}…` : 'Searching shops for you…';
+  const LINES = {
+    searching: [[0, first], [15, 'Reading what each shop has in your size…'],
+                [30, 'Weighing each piece against your shape and colouring…'],
+                [50, 'Still searching — a few shops are slow to answer…']],
+    checking:  [[0, 'Checking each link, the stock and the colour…'],
+                [15, 'Nearly there — a few shops take a while to check…']],
+    replacing: [[0, 'Finding replacements for pieces that had sold out…'],
+                [25, 'Nearly there…']]
+  };
+  let stage = 'searching', since = Date.now();
+  const show = () => {
+    const secs = (Date.now() - since) / 1000;
+    let text = LINES[stage][0][1];
+    LINES[stage].forEach(([at, t]) => { if (secs >= at) text = t; });
+    if (line.textContent !== text) line.textContent = text;
+  };
+  show();
+  const timer = setInterval(() => { if (!el.isConnected) clearInterval(timer); else show(); }, 1000);
+  const ctl = {
+    el,
+    stage(name) { if (LINES[name] && name !== stage) { stage = name; since = Date.now(); show(); } }
+  };
+  el._progress = ctl;
+  return ctl;
+}
+
+/* verifyAndFill's status: the progress box above, or a plain line of text. */
+function setSearchStatus(statusEl, stage, text) {
+  if (!statusEl) return;
+  if (statusEl._progress) statusEl._progress.stage(stage);
+  else statusEl.textContent = text;
+}
+
 async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyShown, opts) {
   lastSearchServiceProblem = false;
   const topUpBelow = (opts && opts.topUpBelow) || TOPUP_BELOW;
@@ -7751,9 +7952,8 @@ async function verifyAndFill(items, targetCount, buildMoreFn, statusEl, alreadyS
   let currentBatch = dedupeItems(items, seenUrls);
 
   for (let round = 0; round <= MAX_ROUNDS; round++) {
-    if (statusEl) statusEl.textContent = round === 0
-      ? 'Checking product links…'
-      : 'Replacing broken links…';
+    setSearchStatus(statusEl, round === 0 ? 'checking' : 'replacing',
+      round === 0 ? 'Checking product links…' : 'Replacing broken links…');
 
     // An empty batch is no longer a reason to stop. Since 26 Nov the server
     // drops any product whose link the AI invented, so a first batch can
@@ -7907,7 +8107,70 @@ function dedupeItems(items, seenUrls) {
   return out;
 }
 
-async function findOutfits() {
+/* ── One-tap refinements (9 Dec 2026) ──
+   Under the results: Cheaper, Dressier, More casual, Other colours, Other
+   shops — and on each card, "Similar from other shops".  Each runs the same
+   search again with one change, and counts as a search like any other (each
+   costs the same to run).  The pieces already shown are listed so they aren't
+   repeated, and "← Back to your results" returns to them. */
+const REFINES = {
+  cheaper:  { chip: 'Cheaper',       label: 'Cheaper options' },
+  dressier: { chip: 'Dressier',      label: 'More dressed up' },
+  casual:   { chip: 'More casual',   label: 'More casual' },
+  colours:  { chip: 'Other colours', label: 'In other colours' },
+  shops:    { chip: 'Other shops',   label: 'From other shops' },
+  similar:  { label: 'Similar pieces from other shops' }
+};
+
+function refineNote(r) {
+  if (!r) return '';
+  const list = (r.shown || []).map(i => '- ' + [i.name, i.retailer, i.price, i.colour].filter(Boolean).join(' | ')).join('\n');
+  const asks = {
+    cheaper: 'The user wants CHEAPER options than the pieces listed below.  Find pieces for the same need at noticeably lower prices — roughly half of those prices or less where possible — still suiting their shape, colouring and size, and still within any budget they set.',
+    dressier: 'The user wants MORE DRESSED-UP options than the pieces listed below: smarter fabrics, cuts and details for the same need, still suiting their shape, colouring, size and budget.',
+    casual: 'The user wants MORE RELAXED, CASUAL options than the pieces listed below, for the same need, still suiting their shape, colouring, size and budget.',
+    colours: 'The user wants the same kind of pieces in DIFFERENT COLOURS from those listed below — colours that still suit their palette.',
+    shops: 'The user wants the same kind of pieces from DIFFERENT RETAILERS from those listed below.  Do not use any retailer listed below.',
+    similar: r.item ? 'The user wants pieces SIMILAR to this one, from OTHER retailers: ' +
+      [r.item.name, r.item.retailer, r.item.price, r.item.colour].filter(Boolean).join(' | ') +
+      '.  Same kind of item with the same key features (cut, length, fabric, details), at a similar price, suiting their shape, colouring and size.  Do not use ' + (r.item.retailer || 'that retailer') + '.' : ''
+  };
+  return '\n\nREFINEMENT: ' + (asks[r.kind] || '') +
+    '\n\nPieces already shown to the user (do not repeat any of them):\n' + list;
+}
+
+/* Wraps a prompt builder so every round of a refined search carries the note. */
+function withRefine(buildFn) {
+  return (n, ex) => {
+    const b = buildFn(n, ex);
+    return session.refine ? Object.assign({}, b, { prompt: b.prompt + refineNote(session.refine) }) : b;
+  };
+}
+
+function refineSearch(kind, idx) {
+  if (!allItems.length || !REFINES[kind]) return;
+  const r = {
+    kind,
+    shown: allItems.map(i => ({ name: i.name, retailer: i.retailer, price: i.price, colour: i.colour, url: i.url }))
+  };
+  if (kind === 'similar') {
+    const it = allItems[idx];
+    if (!it) return;
+    r.item = { name: it.name, retailer: it.retailer, price: it.price, colour: it.colour };
+  }
+  findOutfits(r);
+}
+
+function refineRowHtml() {
+  const kinds = ['cheaper', 'dressier', 'casual', 'colours'].concat(shopSearch ? [] : ['shops']);
+  return `<div class="refine-row">
+      <span class="refine-label">Not quite right?</span>
+      ${kinds.map(k => `<button class="chip refine-chip" onclick="refineSearch('${k}')">${REFINES[k].chip}</button>`).join('')}
+      <p class="refine-note">Each runs a new search and counts as one.  You can come back to these results.</p>
+    </div>`;
+}
+
+async function findOutfits(refine) {
   if (!session.occasionParent) { alert('Please select an occasion.'); return; }
   // Fit check isn't a product search — it has its own flow and no price range
   if (session.occasionParent === 'fitcheck') { return runFitCheck(); }
@@ -7939,9 +8202,17 @@ async function findOutfits() {
   // "Only search one shop", if filled in. A new search from the form also
   // forgets any "Shop more" results it replaces.
   const shopInput = document.getElementById('oneShopInput');
+  const refining = !!(refine && refine.kind && allItems.length);
+  const areaNow = document.getElementById('resultsArea');
+  if (refining) {
+    // Keep what's on screen, so "← Back to your results" can return to it.
+    resultsStack.push({ html: areaNow.innerHTML, items: allItems, feedback: session.feedback, shop: shopSearch, refine: session.refine });
+  } else {
+    resultsStack.length = 0;
+  }
+  session.refine = refining ? refine : null;
   shopSearch = shopFromText(shopInput ? shopInput.value : '');
   if (shopSearch) shopSearch.kind = 'form';
-  resultsStack.length = 0;
 
   allItems = [];
   // Feedback is stored against the card position (0, 1, 2…). A new search
@@ -7952,13 +8223,19 @@ async function findOutfits() {
   const btn = document.getElementById('searchBtn');
   btn.disabled = true;
   const area = document.getElementById('resultsArea');
-  area.innerHTML = `<div class="status-msg"><div class="spinner"></div>Finding your edit…</div>`;
+  const backBtn = refining ? `<button class="shop-back-btn" onclick="backToResults()">← Back to your results</button>` : '';
+  area.innerHTML = backBtn;
+  if (refining) { try { area.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }
+  const progress = startSearchProgress(area, {
+    look: session.occasionParent === 'shoplook',
+    shop: shopSearch ? esc(shopSearch.name) : ''
+  });
 
   try {
     const isPhotoSearch = session.occasionParent === 'shoplook';
     const isPairingSearch = session.occasionParent === 'pairing';
     const usesImage = isPhotoSearch || isPairingSearch;
-    const buildFn = isPhotoSearch ? buildPhotoSearchPrompt : (isPairingSearch ? buildPairingPrompt : buildPrompt);
+    const buildFn = withRefine(isPhotoSearch ? buildPhotoSearchPrompt : (isPairingSearch ? buildPairingPrompt : buildPrompt));
     // Ask for more than we show, so there are spares if some links fail.
     const target = resultsTarget();
     const occasion = isOccasionSearch();
@@ -7967,8 +8244,7 @@ async function findOutfits() {
     if (occasion) body.breadth = 'wide';   // a bigger first search; see RESULTS_OCCASION
     if (usesImage && imageBase64) { body.imageBase64 = imageBase64; body.imageMediaType = imageMediaType; }
 
-    // Step 1 — get results from Claude
-    area.innerHTML = `<div class="status-msg"><div class="spinner"></div>Finding your edit…</div>`;
+    // Step 1 — get results from Claude (the progress box is already showing)
     const response = await fetch('/api/search', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -7977,13 +8253,15 @@ async function findOutfits() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok) throw searchProblem(response, data);
     searchTicket = data.ticket || '';
-    const rawItems = parseItems(data.result);
+    let rawItems = parseItems(data.result);
+    // A refinement never brings back a piece the person has just seen.
+    if (session.refine) {
+      const seen = new Set(session.refine.shown.filter(i => i.url).map(i => urlKey(i.url)));
+      rawItems = rawItems.filter(i => !(i && i.url && seen.has(urlKey(i.url))));
+    }
 
     // Step 2 — verify links and fetch replacements for any dead ones
-    const statusEl = document.createElement('p');
-    statusEl.className = 'status-msg';
-    area.innerHTML = '';
-    area.appendChild(statusEl);
+    const statusEl = progress.el;
     let items = await verifyAndFill(rawItems, target, buildFn, statusEl, null,
       { topUpBelow: occasion ? OCCASION_TOPUP_BELOW : RESULTS_NARROW });
     // Look searches: close matches first (the sort keeps the AI's order otherwise)
@@ -7995,7 +8273,7 @@ async function findOutfits() {
     // If nothing survived, don't charge the user their free search for an
     // empty screen — show a real message and let them try again.
     if (!items.length) {
-      area.innerHTML = lastSearchServiceProblem ? ourSideMessageHtml('search') : shopSearch ? noneFromShopHtml(shopSearch.name) : `
+      area.innerHTML = backBtn + (lastSearchServiceProblem ? ourSideMessageHtml('search') : shopSearch ? noneFromShopHtml(shopSearch.name) : `
         <div class="status-msg" style="text-align:center;line-height:1.7;">
           We couldn't find pieces we were confident in for this search.<br>
           We only show products we've checked are real and on the retailer's site, and this time none passed.<br>
@@ -8003,7 +8281,7 @@ async function findOutfits() {
           <span style="display:block;margin-top:0.75rem;font-size:12px;color:var(--dust);">
             Try widening your budget, changing the occasion, or removing an exclusion.
           </span>
-        </div>`;
+        </div>`);
       return;
     }
 
@@ -8034,18 +8312,23 @@ async function findOutfits() {
     const shopNote = shopSearch && items.length < (occasion ? OCCASION_TOPUP_BELOW : RESULTS_NARROW)
       ? fewFromShopNote(shopSearch.name, items.length) : '';
 
-    area.innerHTML = `
+    const refinedLine = session.refine
+      ? `<p class="image-disclaimer" style="font-style:normal;color:var(--charcoal);">${esc(REFINES[session.refine.kind].label)}${session.refine.item ? ' to ' + esc(session.refine.item.name) : ''}.</p>`
+      : '';
+    area.innerHTML = backBtn + `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:1.5rem;padding-bottom:1rem;border-bottom:0.5px solid var(--linen);">
         <div class="results-label" style="margin:0;padding:0;border:none;">${label}</div>
         <button id="saveSearchBtn" onclick="saveThisSearch()" style="flex-shrink:0;font-size:11px;letter-spacing:0.03em;color:var(--bark);background:none;border:0.5px solid var(--dust);padding:6px 12px;cursor:pointer;">Save this search</button>
       </div>
       <p class="image-disclaimer">Some images may not display due to individual retailer settings — click any card to view the item and its photo directly on the retailer's site.</p>
       <p class="image-disclaimer">Results are generated by AI and can occasionally be inaccurate — please forgive any broken links or mismatched details. We're continually working to refine the accuracy of these results.</p>
+      ${refinedLine}
       ${leftNote}
       ${shopNote}
       ${looseNote}
       ${!priceMin && !priceMax ? '<p class="image-disclaimer" style="font-style:italic;">No budget set — we\'ve shown a range of prices.  Add one above to narrow it down.</p>' : ''}
       <div class="product-grid" id="productGrid">${renderProducts(items)}</div>
+      ${refineRowHtml()}
       ${plansNoteHtml()}
       <div id="loadMoreWrap" style="text-align:center;margin-top:2.5rem;">
         <button class="btn-load-more" onclick="loadMore()">Discover more</button>
@@ -8215,7 +8498,7 @@ async function loadMore() {
     // "Shop more" results carry on with the same shop and the same piece.
     const shopMore = shopSearch && shopSearch.item;
     const buildFn = shopMore ? buildShopMorePrompt
-      : isPhotoSearch ? buildPhotoSearchPrompt : (isPairingSearch ? buildPairingPrompt : buildPrompt);
+      : withRefine(isPhotoSearch ? buildPhotoSearchPrompt : (isPairingSearch ? buildPairingPrompt : buildPrompt));
 
     // Shops already on screen twice: ask for others this time (2 Dec 2026),
     // so the new pieces aren't held back by the 2-per-shop limit.
@@ -10929,6 +11212,7 @@ async function init() {
   const clerk = await initClerk();
   if (!clerk) {
     if (signingInNote) { signingInNote.remove(); document.getElementById('screen-hero').classList.add('visible'); }
+    restoreGuestProfile();
     return;
   }
 
@@ -10995,6 +11279,9 @@ async function init() {
     }
     // Hide the sign-in link — they are already signed in
     if (heroSignIn) heroSignIn.style.display = 'none';
+    forgetGuestProfile();
+  } else if (!backFromGoogle) {
+    restoreGuestProfile();
   }
 
   // Handle Google OAuth redirect back to the page
@@ -11122,7 +11409,9 @@ async function joinWaitlist() {
       </div>
       <div class="profile-row" id="profileGuestRow" style="display:none;">
         <div class="profile-row-label">Account</div>
-        <div class="profile-row-value">Guest — profile not saved</div>
+        <div class="profile-row-value">Guest — saved on this device only.  Create an account to use it on any device.
+          <button onclick="forgetMeOnThisDevice()" style="display:block;background:none;border:none;padding:0;margin-top:6px;color:var(--bark);text-decoration:underline;cursor:pointer;font-size:12px;font-family:inherit;">Forget me on this device</button>
+        </div>
         <button class="profile-row-action" onclick="goToSignIn('screen-profile')">Sign in</button>
       </div>
     </div>
@@ -11715,6 +12004,26 @@ async function joinWaitlist() {
       <div class="privacy-section">
         <div class="privacy-heading">Can I go back to an earlier search?</div>
         <p class="editorial-p">Yes. Tap "Save this search" above your results, and it appears under Saved, in Past searches — showing what you looked for, your budget and anything you asked us to avoid, and which shops the results came from. "Search again" sets the search up exactly as it was; nothing runs, and nothing is counted, until you press the search button yourself, so you can change anything first. We don't keep photos, so for a Look or Perfect pairing search you'll need to add the photo again. We keep up to 20 of your most recent saved searches.</p>
+      </div>
+      -->
+
+      <!-- POST-LAUNCH FAQ (added 9 Dec 2026, with the home-screen icon,
+           refinements and guests remembered on their device), parked with
+           the ones above.  At launch, delete the comment markers. -->
+      <!--
+      <div class="privacy-section">
+        <div class="privacy-heading">Is there an app?</div>
+        <p class="editorial-p">Not in the app stores yet, but you can keep Prêt-à-Fit on your phone's home screen like one.  On an iPhone, open pret-a-fit.com in Safari, tap the Share button, then "Add to Home Screen".  On Android, open it in Chrome, tap the ⋮ menu, then "Add to Home screen" or "Install app".</p>
+      </div>
+
+      <div class="privacy-section">
+        <div class="privacy-heading">The results aren't quite right.  What can I do?</div>
+        <p class="editorial-p">Under your results, tap Cheaper, Dressier, More casual, Other colours or Other shops, and we'll search again with that one change, leaving out the pieces you've already seen.  On any piece, "Shop more at…" also offers "Similar from other shops".  Each of these is a new search and counts as one, and "← Back to your results" always takes you back to what you had.</p>
+      </div>
+
+      <div class="privacy-section">
+        <div class="privacy-heading">Do I need an account?</div>
+        <p class="editorial-p">No.  Without one, your answers are kept in your browser on that device, so next time you can carry on where you left off.  An account keeps your profile, saved pieces and searches on any device, and is needed for emails about pieces you save.  If you share a device and use it without an account, tap "Forget me on this device" on your Profile when you're done.</p>
       </div>
       -->
 

@@ -1,0 +1,14 @@
+{
+  "name": "Prêt-à-Fit",
+  "short_name": "Prêt-à-Fit",
+  "description": "Your own AI stylist: real pieces from real shops, chosen for your body shape, colouring, budget and occasion.",
+  "start_url": "/?source=homescreen",
+  "scope": "/",
+  "display": "minimal-ui",
+  "background_color": "#F5F0E8",
+  "theme_color": "#1C1712",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
