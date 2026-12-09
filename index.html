@@ -6469,6 +6469,8 @@ function getSearchCount() {
 }
 
 async function incrementSearchCount() {
+  // The owner pass isn't counted (9 Dec 2026).
+  if (isStaff()) return;
   // Subscribers count against this billing month's allowance instead of the
   // free lifetime count. See searchAllowance().
   if (subscriptionTier()) {
@@ -6556,9 +6558,11 @@ function isSubscriber() {
    dashboard (Users → the account → Metadata → Public: {"staff": true}).
    publicMetadata can only be written server-side or from the dashboard, so
    nobody can give themselves this from the browser. It unlocks paid features
-   and unlimited searches, but never fakes a plan: the Profile "Plan" row and
-   the monthly allowance read subscriptionTier(), which ignores it, so the
-   owner can still subscribe and test real payments. */
+   and unlimited searches, but never fakes a plan: the Profile "Plan" row
+   reads subscriptionTier(), which ignores it, so the owner can still
+   subscribe and test real payments.  Since 9 Dec 2026 the pass also wins over
+   a plan's monthly limit (searches aren't capped or counted) — to see what a
+   subscriber sees, use a test account without the pass. */
 function isStaff() {
   return !!(clerkInstance && clerkInstance.user &&
     (clerkInstance.user.publicMetadata || {}).staff === true);
@@ -6759,15 +6763,16 @@ function getPeriodSearchCount() {
 /* One answer to "can this person run another search?", used by both the
    main search button and Discover more. */
 function searchAllowance() {
+  if (isStaff()) {
+    // Owner pass — no cap, even with a (test) plan on the same account
+    // (changed 9 Dec 2026; the plan's limit used to win).  Matches the server.
+    return { kind: 'staff', limit: Infinity, used: 0, left: Infinity };
+  }
   const tier = subscriptionTier();
   if (tier) {
     const limit = PLANS[tier].searches;
     const used = getPeriodSearchCount();
     return { kind: 'subscriber', tier, limit, used, left: Math.max(0, limit - used) };
-  }
-  if (isStaff()) {
-    // Owner pass — no cap, nothing counted against a real plan.
-    return { kind: 'staff', limit: Infinity, used: 0, left: Infinity };
   }
   const used = getSearchCount();
   return { kind: 'free', limit: FREE_SEARCH_LIMIT, used, left: Math.max(0, FREE_SEARCH_LIMIT - used) };
