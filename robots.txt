@@ -1,0 +1,6 @@
+# Search engines may read every public page.  The /api/ addresses are the
+# site's own behind-the-scenes functions, not pages, so they're left out.
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://pret-a-fit.com/sitemap.xml

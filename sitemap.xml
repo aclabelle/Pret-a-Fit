@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The pages Google should know about (added 10 Dec 2026, at the soft
+     launch).  Submitted in Google Search Console → Sitemaps as sitemap.xml.
+     Add a line here for any new public page. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://pret-a-fit.com/</loc><lastmod>2026-12-10</lastmod></url>
+  <url><loc>https://pret-a-fit.com/pricing.html</loc><lastmod>2026-12-10</lastmod></url>
+  <url><loc>https://pret-a-fit.com/terms.html</loc><lastmod>2026-12-10</lastmod></url>
+  <url><loc>https://pret-a-fit.com/privacy.html</loc><lastmod>2026-12-10</lastmod></url>
+  <url><loc>https://pret-a-fit.com/refunds.html</loc><lastmod>2026-12-10</lastmod></url>
+</urlset>
