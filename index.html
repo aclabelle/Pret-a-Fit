@@ -1569,7 +1569,9 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
 .sf-cookie { background: none; border: none; padding: 0; font-family: inherit; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--bark); cursor: pointer; }
 #screen-hero .sf-cookie { color: var(--parchment); opacity: 0.6; }
 /* Commission note above results and Saved (9 Dec 2026) */
-.commission-note { font-size: 11.5px; line-height: 1.6; color: var(--bark); margin: -0.5rem 0 1.25rem; }
+.commission-note { font-size: 14px; line-height: 1.6; color: var(--bark); margin: -0.25rem 0 1.25rem; }
+.commission-note strong { font-weight: 600; }
+#resultsArea { scroll-margin-top: 90px; }
 /* Watch a piece after a "yes" Fit Check (9 Dec 2026) */
 .fitwatch-row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; margin-top: 6px; }
 .fitwatch-row input { flex: 1 1 220px; min-width: 0; padding: 10px 12px; border: 0.5px solid var(--dust); background: #fff; color: var(--ink); font-family: inherit; font-size: 16px; /* 16px: phones don't zoom in */ border-radius: 0; }
@@ -5665,7 +5667,9 @@ async function shareItem(idx) {
    (see lib/affiliate.js — the same rules as shopLink() below; keep them in
    step).  Until a brand is listed there, every link is the shop's own.  The
    saved link, the shared link and the price watch all keep the shop's own
-   address; only the tap goes through Awin.  Ref says where the tap was. */
+   address; only the tap goes through Awin.  Ref says where the tap was.
+   Rakuten (10 Dec 2026): brands in RAKUTEN_ADVERTISERS go through Rakuten,
+   but only for visitors outside the UK/EU for now (see lib/affiliate.js). */
 let affiliateCfg = null;
 // Consent (9 Dec 2026): UK and EU visitors are asked first (Accept / Reject,
 // equally prominent).  Until they accept, or if they reject, links go
@@ -5676,13 +5680,60 @@ let affiliateCfg = null;
 // emails follow it); "Cookie settings" at the bottom of the app changes it.
 let consentRegion = true;
 const CONSENT_KEY = 'pf_affiliate_consent';
+// Consent records (10 Dec 2026): every Accept or Reject is also recorded on
+// our server under a random code made on the device (no name or email), and
+// that code goes with Awin links as clickref2, so we can show Awin the
+// record for a click if asked.  Change this date whenever the banner's
+// wording changes, so each record says which wording the person saw.
+const CONSENT_WORDING_VERSION = '2026-12-09';
+
+function readConsentRecord() {
+  try {
+    const v = JSON.parse(localStorage.getItem(CONSENT_KEY) || 'null');
+    return v && (v.choice === 'yes' || v.choice === 'no') ? v : null;
+  } catch (e) { return null; }
+}
+
+function writeConsentRecord(v) {
+  try { localStorage.setItem(CONSENT_KEY, JSON.stringify(v)); } catch (e) {}
+}
+
+function newConsentId() {
+  try {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    return Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  } catch (e) {
+    return (Date.now().toString(16) + Math.random().toString(16).slice(2)).replace(/[^a-f0-9]/g, '').padEnd(32, '0').slice(0, 32);
+  }
+}
+
+/* Send the answer to the server's consent log; mark it sent once saved.
+   If it can't be saved now, it's sent again on the next visit. */
+async function logConsent() {
+  const rec = readConsentRecord();
+  if (!rec || rec.logged || !rec.id) return;
+  try {
+    const r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ consentLog: { id: rec.id, choice: rec.choice, version: rec.version || CONSENT_WORDING_VERSION,
+        member: !!(clerkInstance && clerkInstance.user) } }) });
+    const d = await r.json();
+    if (d && d.ok) {
+      const now = readConsentRecord();
+      if (now && now.id === rec.id && now.choice === rec.choice) writeConsentRecord(Object.assign(now, { logged: true }));
+    }
+  } catch (e) {}
+}
 
 async function loadAffiliateConfig() {
   try {
     const r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ affiliateConfig: true }) });
     const d = await r.json();
-    affiliateCfg = d && d.config && d.config.awin && Array.isArray(d.config.awin.advertisers) ? d.config : null;
+    const c = d && d.config;
+    const good = n => c && c[n] && Array.isArray(c[n].advertisers) && c[n].pub;
+    affiliateCfg = good('awin') || good('rakuten')
+      ? { awin: good('awin') ? c.awin : null, rakuten: good('rakuten') ? c.rakuten : null } : null;
     consentRegion = !(d && d.consentRegion === false);
   } catch (e) { affiliateCfg = null; }
   adoptAccountConsent();
@@ -5690,13 +5741,12 @@ async function loadAffiliateConfig() {
   updateCookieSettingsLinks();
   maybeShowConsentBanner();
   syncConsentWithAccount();
+  logConsent();          // an answer that couldn't be saved last time
 }
 
 function storedConsent() {
-  try {
-    const v = JSON.parse(localStorage.getItem(CONSENT_KEY) || 'null');
-    return v && (v.choice === 'yes' || v.choice === 'no') ? v.choice : '';
-  } catch (e) { return ''; }
+  const v = readConsentRecord();
+  return v ? v.choice : '';
 }
 
 /* 'yes' (agreed), 'notneeded' (outside the UK/EU), or '' (not yet / no). */
@@ -5710,7 +5760,11 @@ function adoptAccountConsent() {
   if (!consentRegion || storedConsent()) return;
   const acc = clerkInstance && clerkInstance.user && (clerkInstance.user.unsafeMetadata || {}).affiliateConsent;
   if (acc && (acc.choice === 'yes' || acc.choice === 'no')) {
-    try { localStorage.setItem(CONSENT_KEY, JSON.stringify({ choice: acc.choice, at: acc.at || new Date().toISOString() })); } catch (e) {}
+    // Same person, same answer: reuse its record code (already logged).
+    writeConsentRecord({ choice: acc.choice, at: acc.at || new Date().toISOString(),
+      id: /^[a-f0-9]{16,32}$/.test(String(acc.id || '')) ? acc.id : newConsentId(),
+      version: acc.version || CONSENT_WORDING_VERSION, logged: !!acc.id });
+    if (!acc.id) logConsent();
     const b = document.getElementById('consentBanner');
     if (b) b.remove();
   }
@@ -5726,22 +5780,33 @@ async function syncConsentWithAccount() {
   if (had === want) return;
   // Visiting from outside the UK/EU never replaces a real yes or no.
   if (want === 'notneeded' && (had === 'yes' || had === 'no')) return;
+  const rec = readConsentRecord();
+  const value = want === 'notneeded' ? { choice: want, at: new Date().toISOString() }
+    : { choice: want, at: (rec && rec.at) || new Date().toISOString(), id: rec && rec.id, version: rec && rec.version };
   try {
-    await clerkInstance.user.update({ unsafeMetadata: { ...clerkInstance.user.unsafeMetadata,
-      affiliateConsent: { choice: want, at: new Date().toISOString() } } });
+    await clerkInstance.user.update({ unsafeMetadata: { ...clerkInstance.user.unsafeMetadata, affiliateConsent: value } });
   } catch (e) {}
 }
 
 function setAffiliateConsent(choice) {
-  try { localStorage.setItem(CONSENT_KEY, JSON.stringify({ choice: choice === 'yes' ? 'yes' : 'no', at: new Date().toISOString() })); } catch (e) {}
+  const prev = readConsentRecord();
+  writeConsentRecord({ choice: choice === 'yes' ? 'yes' : 'no', at: new Date().toISOString(),
+    id: (prev && prev.id) || newConsentId(), version: CONSENT_WORDING_VERSION, logged: false });
   const b = document.getElementById('consentBanner');
   if (b) b.remove();
   refreshShopLinks();
+  logConsent();
   syncConsentWithAccount();
 }
 
+/* The banner only matters for Awin brands: UK/EU visitors never go through
+   Rakuten yet, whatever they choose (10 Dec 2026). */
+function consentChoiceMatters() {
+  return !!(affiliateCfg && affiliateCfg.awin && consentRegion);
+}
+
 function maybeShowConsentBanner(force) {
-  if (!affiliateCfg || !consentRegion) return;
+  if (!consentChoiceMatters()) return;
   if (!force && storedConsent()) return;
   const gate = document.getElementById('screen-comingsoon');
   if (!force && gate && gate.classList.contains('active')) return;
@@ -5761,7 +5826,7 @@ function maybeShowConsentBanner(force) {
 
 /* "Cookie settings" at the bottom of the app — only where there's a choice to make. */
 function updateCookieSettingsLinks() {
-  const show = !!(affiliateCfg && consentRegion);
+  const show = consentChoiceMatters();
   document.querySelectorAll('.sf-cookie').forEach(b => { b.style.display = show ? '' : 'none'; });
 }
 
@@ -5774,15 +5839,16 @@ function refreshShopLinks() {
   });
 }
 
-function affiliateAdvertiser(url) {
-  if (!affiliateCfg) return null;
+function affiliateAdvertiser(url, network) {
+  network = network || 'awin';
+  if (!affiliateCfg || !affiliateCfg[network]) return null;
   let u;
   try { u = new URL(url); } catch (e) { return null; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   const host = u.hostname.toLowerCase().replace(/^www\./, '');
   const path = u.pathname.toLowerCase();
   let best = null;
-  affiliateCfg.awin.advertisers.forEach(a => {
+  affiliateCfg[network].advertisers.forEach(a => {
     const hostOk = host === a.host || host.endsWith('.' + a.host);
     const pathOk = !a.path || path === a.path || path.startsWith(a.path + '/');
     if (hostOk && pathOk && (!best || a.path.length > best.path.length)) best = a;
@@ -5790,27 +5856,65 @@ function affiliateAdvertiser(url) {
   return best;
 }
 
+/* Which network a link goes through right now: 'awin', 'rakuten' or ''. */
+function shopNetwork(url) {
+  const consent = affiliateConsent();
+  if (!consent) return '';                        // not agreed (UK/EU): the shop's own link
+  if (affiliateAdvertiser(url, 'awin')) return 'awin';
+  // Rakuten: outside the UK/EU only, for now.
+  if (consent === 'notneeded' && affiliateAdvertiser(url, 'rakuten')) return 'rakuten';
+  return '';
+}
+
 function shopLink(url, ref) {
   if (typeof url !== 'string' || !url) return url;
   if (/^https?:\/\/(www\.)?awin1\.com\//i.test(url)) return url;
+  if (/^https?:\/\/click\.linksynergy\.com\//i.test(url)) return url;
+  const net = shopNetwork(url);
+  const cleanRef = String(ref || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 50);
+  if (net === 'rakuten') {
+    const r = affiliateAdvertiser(url, 'rakuten');
+    return 'https://click.linksynergy.com/deeplink?id=' + encodeURIComponent(affiliateCfg.rakuten.pub) + '&mid=' + r.mid +
+      (cleanRef ? '&u1=' + cleanRef : '') + '&murl=' + encodeURIComponent(url);
+  }
+  if (net !== 'awin') return url;
   const consent = affiliateConsent();
-  if (!consent) return url;                       // not agreed (UK/EU): the shop's own link
-  const a = affiliateAdvertiser(url);
-  if (!a) return url;
+  const a = affiliateAdvertiser(url, 'awin');
+  const rec = consent === 'yes' ? readConsentRecord() : null;
   return 'https://www.awin1.com/cread.php?awinmid=' + a.mid + '&awinaffid=' + affiliateCfg.awin.pub +
     (consent === 'yes' ? '&cons=1' : '') +
-    (ref ? '&clickref=' + String(ref).replace(/[^a-z0-9_-]/gi, '') : '') + '&ued=' + encodeURIComponent(url);
+    (ref ? '&clickref=' + String(ref).replace(/[^a-z0-9_-]/gi, '') : '') +
+    (rec && /^[a-f0-9]{16,32}$/.test(String(rec.id || '')) ? '&clickref2=' + rec.id : '') +
+    '&ued=' + encodeURIComponent(url);
 }
 
-/* rel for a shop link: "sponsored" when it goes through Awin. */
+/* rel for a shop link: "sponsored" when it goes through a network. */
 function shopRel(url) {
-  return affiliateConsent() && affiliateAdvertiser(url) ? 'sponsored noopener' : 'noopener';
+  return shopNetwork(url) ? 'sponsored noopener' : 'noopener';
 }
 
 /* Above every set of results and the Saved list — shown whether or not a
    brand is switched on yet, so it's there before the first commission link. */
+/* When results arrive, bring the top of them — and the disclosure — into
+   view if it isn't already (Rakuten: visible without scrolling; 10 Dec 2026).
+   Results load below the search button, so this was usually just off screen.
+   #resultsArea has scroll-margin-top so it stops under the menu bar. */
+function revealDisclosure(area) {
+  try {
+    const n = area.querySelector('.commission-note');
+    if (!n) return;
+    const r = n.getBoundingClientRect();
+    const bar = document.querySelector('.app-topbar');
+    const barBottom = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+    if (r.top < barBottom || r.bottom > window.innerHeight) area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {}
+}
+
 function commissionNoteHtml() {
-  return '<p class="commission-note">If you buy through these links, we may earn a small commission from the shop.  It never changes what we recommend or the order we show it in.</p>';
+  // Rakuten's rules (checked 10 Dec 2026): starts with "Disclosure:", says
+  // we're paid first, coloured, at least as large as the main text, and
+  // visible without scrolling.  Card names are 14px, so this is 14px too.
+  return '<p class="commission-note"><strong>Disclosure:</strong> we earn a commission from some shops when you buy through our links.  It never changes what we recommend or the order we show it in.</p>';
 }
 
 /* ── Render products ── */
@@ -6735,6 +6839,7 @@ async function runShopMore(idx, kind) {
       <div id="loadMoreWrap" style="text-align:center;margin-top:2.5rem;">
         <button class="btn-load-more" onclick="loadMore()">Discover more from ${esc(shopName)}</button>
       </div>`;
+    revealDisclosure(area);
   } catch (err) {
     console.warn('Shop more failed:', err && err.message);
     const special = limitMessageHtml(err, area);
@@ -8651,6 +8756,7 @@ async function findOutfits(refine) {
       <div id="loadMoreWrap" style="text-align:center;margin-top:2.5rem;">
         <button class="btn-load-more" onclick="loadMore()">Discover more</button>
       </div>`;
+    revealDisclosure(area);
   } catch(err) {
     // The technical reason goes to the browser console (and Vercel's logs),
     // not on screen: "Your credit balance is too low…" means nothing to a
@@ -11630,6 +11736,13 @@ async function init() {
   if (new URLSearchParams(location.search).get('open') === 'plan') {
     if (clerk.user) setTimeout(openProfile, 400);
     else goToSignIn('screen-profile');
+  }
+
+  // "See it in your Saved list" in price and stock emails, for shops we
+  // mustn't link to from emails (10 Dec 2026).  Signed out? Sign in first.
+  if (new URLSearchParams(location.search).get('open') === 'saved') {
+    if (clerk.user) setTimeout(openWishlist, 400);
+    else goToSignIn('screen-wishlist');
   }
 
   // "See your gifts" in the gift confirmation email.

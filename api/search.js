@@ -14,7 +14,7 @@
    must therefore send its own mode and get its own branch below.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { addStats, shopOf } from '../lib/store.js';   // running totals for the weekly report (2 Dec 2026)
+import { addStats, shopOf, pipeline, storeReady } from '../lib/store.js';   // running totals for the weekly report (2 Dec 2026)
 import { gate, afterSearch, refundSearch } from '../lib/usage.js';
 import { affiliateConfig, consentNeeded } from '../lib/affiliate.js';
 
@@ -975,6 +975,39 @@ export default async function handler(req, res) {
   // ── Affiliate link settings for the app (added 9 Dec 2026) ──────────────
   // Which brands' links go through Awin (see lib/affiliate.js).  Nothing
   // secret: the publisher ID and advertiser IDs appear in every Awin link.
+  // ── Consent records (added 10 Dec 2026) ─────────────────────────────────
+  // Every Accept or Reject on the affiliate cookie banner is recorded, so we
+  // can show Awin a visitor's consent if asked (Awin's GDPR Annex: within 14
+  // days).  Kept under consent:<code> — the random code the visitor's device
+  // made, also sent with their Awin links as clickref2 — as a list of
+  // { at, choice, version, country, member }.  No name, email or account id.
+  // Kept 2 years after the last answer.  To find one: Upstash → Data Browser
+  // → search consent:<code> (the code is in Awin's click report, clickref2).
+  if (req.body.consentLog) {
+    const c = req.body.consentLog || {};
+    const id = String(c.id || '');
+    const choice = c.choice === 'yes' ? 'yes' : c.choice === 'no' ? 'no' : '';
+    const version = String(c.version || '').replace(/[^0-9a-z.-]/gi, '').slice(0, 20);
+    if (!/^[a-f0-9]{16,32}$/.test(id) || !choice || !version) return res.status(400).json({ error: 'Bad consent record' });
+    if (!storeReady()) return res.status(200).json({ ok: false, reason: 'store' });
+    const g = await gate(req, 'check');
+    if (!g.ok) return res.status(429).json({ error: g.error || 'Slow down' });
+    const country = String(req.headers['x-vercel-ip-country'] || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2);
+    const rec = { at: new Date().toISOString(), choice, version, country, member: c.member === true };
+    const out = await pipeline([
+      ['RPUSH', 'consent:' + id, JSON.stringify(rec)],
+      ['LTRIM', 'consent:' + id, -50, -1],
+      ['EXPIRE', 'consent:' + id, 730 * 86400]
+    ]);
+    if (!out.length || !(Number(out[0]) > 0)) {
+      console.log('[CONSENT] could not save — the app will try again next visit');
+      return res.status(200).json({ ok: false, reason: 'store' });
+    }
+    await addStats({ ['consent_' + choice]: 1 });
+    console.log('[CONSENT] ' + choice + ' ' + (country || '??') + ' v' + version);
+    return res.status(200).json({ ok: true });
+  }
+
   // consentRegion: whether this visitor is in the UK or EU (from Vercel's
   // country header), so the app knows to ask before using Awin links.
   // "private" so a shared cache never hands one country's answer to another.

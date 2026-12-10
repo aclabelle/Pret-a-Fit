@@ -30,7 +30,7 @@
      WATCH_DRY_RUN    optional.  '1' = check and log, send nothing, save nothing.
    ──────────────────────────────────────────────────────────────────────── */
 
-import { affiliateConfig, affiliateLink } from '../lib/affiliate.js';
+import { affiliateConfig, affiliateLink, emailRestricted, emailRestrictedList, withoutShopName } from '../lib/affiliate.js';
 import { createClerkClient } from '@clerk/backend';
 import { Resend } from 'resend';
 import { checkProductPage } from './search.js';
@@ -43,6 +43,7 @@ const DROP = 0.95;            // 5% or more
 const RUN_SECONDS = 45;
 const AT_ONCE = 6;
 const MAX_IN_EMAIL = 5;
+const SAVED_URL = SITE + '/?open=saved';
 
 const SYMBOLS = { USD: '$', GBP: '£', EUR: '€', SGD: 'S$', AUD: 'A$', CAD: 'C$', JPY: '¥', HKD: 'HK$', AED: 'AED ', INR: '₹', BRL: 'R$', ZAR: 'R' };
 export function money(n, cur) {
@@ -98,12 +99,22 @@ export function seenFrom(result) {
 
 const escH = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function buildAlertEmail(firstName, alerts, unsubscribeUrl, cfg = affiliateConfig(), consent = '') {
+export function buildAlertEmail(firstName, alerts, unsubscribeUrl, cfg = affiliateConfig(), consent = '', consentId = '') {
   // Links to approved brands go through Awin (lib/affiliate.js) — only if the
   // person agreed on the site (UK/EU) or doesn't need to (elsewhere); the app
   // keeps their answer on their account as affiliateConsent.  Otherwise the
   // shop's own link.  The commission note is there either way (9 Dec 2026).
-  const list = alerts.slice(0, MAX_IN_EMAIL).map(a => Object.assign({}, a, { url: affiliateLink(a.url, 'email', cfg, consent) }));
+  // Shops whose agreement bars them from emails (Bloomingdale's, 10 Dec
+  // 2026 — see lib/affiliate.js): no shop name, and the link opens the
+  // Saved list in the app instead of the shop.
+  const noShop = emailRestrictedList();
+  const list = alerts.slice(0, MAX_IN_EMAIL).map(a => {
+    if (emailRestricted(a.url, a.item.retailer, noShop)) {
+      const item = Object.assign({}, a.item, { name: withoutShopName(a.item.name, a.item.retailer, noShop), retailer: '' });
+      return Object.assign({}, a, { item, url: SAVED_URL, inApp: true });
+    }
+    return Object.assign({}, a, { url: affiliateLink(a.url, 'email', cfg, consent, consentId) });
+  });
   const one = list.length === 1 ? list[0] : null;
   const subject = one
     ? (one.alert.type === 'price' ? 'Now ' + money(one.alert.now, one.alert.currency) + ': ' + one.item.name : 'Back in stock: ' + one.item.name)
@@ -114,19 +125,22 @@ export function buildAlertEmail(firstName, alerts, unsubscribeUrl, cfg = affilia
   const hello = 'Hi' + (firstName ? ' ' + firstName : '') + ',';
   const intro = one ? 'Something you saved on Prêt-à-Fit has changed:' : 'A few things you saved on Prêt-à-Fit have changed:';
   const close = 'Prices and stock change quickly, so check your size' + (list.some(a => a.item.colour) ? ' and colour' : '') + ' on the shop\'s site before you buy.';
-  const commission = 'If you buy through these links, we may earn a small commission from the shop.  It never changes what we recommend.';
+  const linkText = a => a.inApp ? 'See it in your Saved list →' : 'See it on ' + (a.item.retailer || 'the shop\'s site') + ' →';
+  // Rakuten's disclosure rules (10 Dec 2026): starts with "Disclosure:", as
+  // large as the main text (15px here), placed before the links.
+  const commission = 'Disclosure: we earn a commission from some shops when you buy through our links.  It never changes what we recommend.';
   const foot = "You're getting this because you saved these pieces.  To stop these emails: " + unsubscribeUrl;
-  const text = [hello, intro, ...list.map(a => '• ' + lineFor(a) + '\n  ' + a.url), close, commission, '—\nPrêt-à-Fit · ' + SITE, foot].join('\n\n');
+  const text = [hello, intro, commission, ...list.map(a => '• ' + lineFor(a) + '\n  ' + a.url), close, '—\nPrêt-à-Fit · ' + SITE, foot].join('\n\n');
   const html =
     '<div style="background:#F5F0E8;padding:32px 16px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;">' +
     '<div style="max-width:520px;margin:0 auto;background:#F9F6F0;border:0.5px solid #EDE6D6;padding:32px 28px;color:#3D3530;">' +
     '<div style="font-family:Georgia,serif;font-size:18px;color:#1C1712;margin-bottom:24px;">prêt-à-<em style="color:#8B6F47;">fit</em></div>' +
     '<p style="margin:0 0 16px;font-size:15px;line-height:1.7;">' + escH(hello) + '</p>' +
     '<p style="margin:0 0 16px;font-size:15px;line-height:1.7;">' + escH(intro) + '</p>' +
+    '<p style="margin:0 0 16px;font-size:15px;line-height:1.7;color:#8B6F47;"><strong>Disclosure:</strong> ' + escH(commission.replace(/^Disclosure: /, '')) + '</p>' +
     list.map(a => '<p style="margin:0 0 14px;font-size:15px;line-height:1.6;padding-left:12px;border-left:2px solid #C4A882;">' +
-      escH(lineFor(a)) + '<br><a href="' + escH(a.url) + '" rel="sponsored" style="color:#8B6F47;font-size:13px;">See it on ' + escH(a.item.retailer || 'the shop\'s site') + ' →</a></p>').join('') +
+      escH(lineFor(a)) + '<br><a href="' + escH(a.url) + '"' + (a.inApp ? '' : ' rel="sponsored"') + ' style="color:#8B6F47;font-size:13px;">' + escH(linkText(a)) + '</a></p>').join('') +
     '<p style="margin:16px 0 0;font-size:13px;line-height:1.7;color:#8B6F47;">' + escH(close) + '</p>' +
-    '<p style="margin:10px 0 0;font-size:12px;line-height:1.7;color:#8B6F47;">' + escH(commission) + '</p>' +
     '</div>' +
     '<p style="max-width:520px;margin:16px auto 0;font-size:11px;line-height:1.7;color:#8B6F47;text-align:center;">You\'re getting this because you saved these pieces on Prêt-à-Fit.  ' +
     '<a href="' + escH(unsubscribeUrl) + '" style="color:#8B6F47;">Stop these emails</a></p></div>';
@@ -184,8 +198,8 @@ export async function GET(request) {
         const user = await clerk.users.getUser(uid);
         const to = user.primaryEmailAddress?.emailAddress || user.emailAddresses?.[0]?.emailAddress;
         if (!to) continue;
-        const consent = String(((user.unsafeMetadata || {}).affiliateConsent || {}).choice || '');
-        const email = buildAlertEmail(user.firstName || '', alerts, offLink(uid), affiliateConfig(), consent);
+        const ac = (user.unsafeMetadata || {}).affiliateConsent || {};
+        const email = buildAlertEmail(user.firstName || '', alerts, offLink(uid), affiliateConfig(), String(ac.choice || ''), String(ac.id || ''));
         const { error } = await resend.emails.send({ from, to, replyTo: SUPPORT, subject: email.subject, text: email.text, html: email.html });
         if (error) throw new Error(error.message || JSON.stringify(error));
         lists[uid].lastEmailDay = today;
