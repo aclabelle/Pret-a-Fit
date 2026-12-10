@@ -5328,7 +5328,7 @@ function clearPersonalState() {
   // Billing: nothing personal is held in memory, but a half-finished
   // subscribe journey shouldn't carry over to the next person.
   setPendingSubscribe(false);
-  try { sessionStorage.removeItem(DISCOUNT_CODE_KEY); } catch (e) {}
+  try { sessionStorage.removeItem(DISCOUNT_CODE_KEY); localStorage.removeItem(DISCOUNT_CODE_KEY); } catch (e) {}
   try { sessionStorage.removeItem(GOOGLE_TRIP_KEY); } catch (e) {}
   try { [GIFT_TOKEN_KEY, GIFT_CLAIM_AFTER_SIGNIN, GIFT_BUY_AFTER_SIGNIN, GIFT_FORM_KEY].forEach(k => sessionStorage.removeItem(k)); } catch (e) {}
   planChoice = '';
@@ -6127,7 +6127,7 @@ function joinNotes(...notes) {
    No web_search is needed, so this costs a fraction of a normal search —
    that's why it's free rather than counted against the search limit.
    ──────────────────────────────────────────────────────────────────────── */
-const FIT_CHECK_LIMIT = 3;   // free fit checks per browser tab
+const FIT_CHECK_LIMIT = 3;   // free fit checks in all (guests: per device)
 
 function setShoppingControlsVisible(visible) {
   ['sectionClimate', 'sectionBudget', 'sectionAvoid', 'sectionShop'].forEach(id => {
@@ -6169,12 +6169,27 @@ function handleFitCheckPhoto(input) {
    Making it truly tamper-proof needs a small server endpoint to do the
    counting; see the backlog. Subscription status is a different matter and is
    already safe — it lives in publicMetadata, which the browser cannot touch. */
+/* Guest counts are kept on the device (10 Dec 2026), so a guest's free search
+   and fit checks are a total, as for a free account — before, they were per
+   browser tab, and a new tab started again.  The higher of the device's and
+   this tab's count wins, so nobody's count resets with this change.  The
+   server's per-address daily limit (lib/usage.js) stays as the backstop. */
+function guestCount(key) {
+  let a = 0, b = 0;
+  try { a = parseInt(localStorage.getItem(key) || '0', 10) || 0; } catch (e) {}
+  try { b = parseInt(sessionStorage.getItem(key) || '0', 10) || 0; } catch (e) {}
+  return Math.max(a, b);
+}
+function setGuestCount(key, n) {
+  try { localStorage.setItem(key, String(n)); } catch (e) {}
+  try { sessionStorage.setItem(key, String(n)); } catch (e) {}
+}
+
 function getFitCheckCount() {
   if (clerkInstance && clerkInstance.user) {
     return clerkInstance.user.unsafeMetadata?.fitCheckCount || 0;
   }
-  try { return parseInt(sessionStorage.getItem('pf_fitchecks') || '0', 10) || 0; }
-  catch(e) { return session.fitCheckCount || 0; }
+  return Math.max(guestCount('pf_fitchecks'), session.fitCheckCount || 0);
 }
 
 async function incrementFitCheckCount() {
@@ -6194,7 +6209,7 @@ async function incrementFitCheckCount() {
     } catch(e) { console.warn('Could not save fit check count:', e); }
     return;
   }
-  try { sessionStorage.setItem('pf_fitchecks', String(next)); } catch(e) {}
+  setGuestCount('pf_fitchecks', next);
 }
 
 function buildFitCheckPrompt() {
@@ -6346,10 +6361,9 @@ function renderFitCheck(r) {
        </div>`;
 
   const remaining = Math.max(0, FIT_CHECK_LIMIT - getFitCheckCount());
-  // "in this session" is only true for guests now. For a signed-in user the
-  // count is saved to their account and does not come back with a new tab,
-  // so promising them a fresh set each session would be a false promise.
-  const scope = (clerkInstance && clerkInstance.user) ? '' : ' in this session';
+  // Guests' checks are a total per device since 10 Dec 2026, like a free
+  // account's, so there's no "in this session" any more.
+  const scope = '';
   const remainingNote = hasPaidAccess() ? '' :
     `<p class="image-disclaimer" style="text-align:center;">${remaining} free fit ${remaining === 1 ? 'check' : 'checks'} left${scope}.</p>`;
 
@@ -6881,8 +6895,8 @@ function getSearchCount() {
   if (clerkInstance && clerkInstance.user) {
     return clerkInstance.user.unsafeMetadata?.searchCount || 0;
   }
-  // For guests, use sessionStorage (resets when browser tab closes)
-  return parseInt(sessionStorage.getItem('paf_searches') || '0');
+  // Guests: kept on the device (see guestCount)
+  return guestCount('paf_searches');
 }
 
 async function incrementSearchCount() {
@@ -6912,8 +6926,7 @@ async function incrementSearchCount() {
       });
     } catch(e) { console.warn('Could not save search count:', e); }
   } else {
-    const current = parseInt(sessionStorage.getItem('paf_searches') || '0');
-    sessionStorage.setItem('paf_searches', current + 1);
+    setGuestCount('paf_searches', guestCount('paf_searches') + 1);
   }
 }
 
@@ -7085,14 +7098,31 @@ const PADDLE_PRICES = PADDLE_SETTINGS[PADDLE_ENV].prices;
    sign-up or Google sign-in — and handed to Paddle at checkout. Paddle checks
    whether the code is valid; we only pass it on. */
 const DISCOUNT_CODE_KEY = 'pf_discount_code';
+// Since 10 Dec 2026 (early-supporter invites, ?code=EARLYSUPPORTER) a code is
+// also kept on the device for DISCOUNT_KEEP_DAYS, so it still applies if they
+// subscribe days after opening the invite.  Only plan checkouts use the kept
+// copy; a gift checkout uses a code only from this visit's link, as before.
+const DISCOUNT_KEEP_DAYS = 90;
 (function rememberDiscountCode() {
   try {
     const c = new URLSearchParams(location.search).get('code');
-    if (c && /^[A-Za-z0-9_-]{3,40}$/.test(c)) sessionStorage.setItem(DISCOUNT_CODE_KEY, c.toUpperCase());
+    if (c && /^[A-Za-z0-9_-]{3,40}$/.test(c)) {
+      sessionStorage.setItem(DISCOUNT_CODE_KEY, c.toUpperCase());
+      try { localStorage.setItem(DISCOUNT_CODE_KEY, JSON.stringify({ code: c.toUpperCase(), at: Date.now() })); } catch (e) {}
+    }
   } catch (e) {}
 })();
-function discountCode() {
+function tabDiscountCode() {
   try { return sessionStorage.getItem(DISCOUNT_CODE_KEY) || ''; } catch (e) { return ''; }
+}
+function discountCode() {
+  const tab = tabDiscountCode();
+  if (tab) return tab;
+  try {
+    const v = JSON.parse(localStorage.getItem(DISCOUNT_CODE_KEY) || 'null');
+    if (v && typeof v.code === 'string' && /^[A-Z0-9_-]{3,40}$/.test(v.code) && Date.now() - Number(v.at || 0) < DISCOUNT_KEEP_DAYS * 864e5) return v.code;
+  } catch (e) {}
+  return '';
 }
 const PLANS = {
   standard: { name: 'Standard', price: '$14', searches: 20 },
@@ -7931,7 +7961,7 @@ async function buyGift() {
     }
   };
   if (email) checkout.customer = { email };
-  if (discountCode()) checkout.discountCode = discountCode();
+  if (tabDiscountCode()) checkout.discountCode = tabDiscountCode();
   giftCheckoutOpen = true;
   window.Paddle.Checkout.open(checkout);
 }
@@ -11604,7 +11634,7 @@ async function copyShoppingGuide() {
 
 // TEMPORARY LAUNCH GATE
 // Set to false (or add ?preview=1 to the URL) to open the site back up.
-const COMING_SOON_MODE = true;
+const COMING_SOON_MODE = false;   // opened quietly 10 Dec 2026 (soft launch)
 
 async function init() {
   loadAffiliateConfig();   // which brands' links go through Awin (9 Dec 2026)
@@ -12313,26 +12343,14 @@ async function joinWaitlist() {
     <div class="editorial-wrap">
 
       <div class="editorial-eyebrow">Questions</div>
-      <h1 class="editorial-heading">Before you<br>join us.</h1>
+      <h1 class="editorial-heading">Questions,<br>answered.</h1>
 
       <div class="editorial-rule"></div>
 
-      <!-- ─────────────────────────────────────────────────────────────────
-           PRE-LAUNCH FAQs. These answer "why a waitlist and not an app?"
-           and should be REPLACED at launch with questions real users
-           actually ask (sizing, returns, retailers, billing, accuracy).
-           See the Backlog in the spec file.
-           ───────────────────────────────────────────────────────────── -->
-
-      <div class="privacy-section">
-        <div class="privacy-heading">Why is there a waitlist instead of the app?</div>
-        <p class="editorial-p">Because we would rather open the doors late than open them badly. Prêt-à-Fit searches live listings in real time, which means every recommendation has to be a real piece you can actually buy today. Getting that reliably right — the right size, the right shipping country, a link that still works when you tap it — is the hard part, and it is the part we are still finishing. The waitlist is simply how we tell you when it is genuinely ready.</p>
-      </div>
-
-      <div class="privacy-section">
-        <div class="privacy-heading">When will it open?</div>
-        <p class="editorial-p">We are not putting a date on it, because a date would tempt us to launch to the date rather than to the standard. What we can promise is that everyone on the waitlist hears first, by email, before anyone else.</p>
-      </div>
+      <!-- LAUNCH FAQ (10 Dec 2026, soft launch).  The pre-launch questions
+           ("Why is there a waitlist?", "When will it open?", "What will it
+           cost?", "What will you do with my email?") were removed; the answers
+           drafted for launch below are now live. -->
 
       <div class="privacy-section">
         <div class="privacy-heading">What actually is Prêt-à-Fit?</div>
@@ -12340,18 +12358,18 @@ async function joinWaitlist() {
       </div>
 
       <div class="privacy-section">
-        <div class="privacy-heading">What will it cost?</div>
-        <p class="editorial-p">There will be a free tier, and a subscription for unlimited use. We have not finalised the pricing, and we would rather tell you the real number once than a guess now. Nobody on the waitlist will be charged anything without choosing to subscribe first.</p>
+        <div class="privacy-heading">What does it cost?</div>
+        <p class="editorial-p">You can try it for free, with no card: a free account includes a search and three Fit Checks.  Standard is US$14 a month for 20 searches, and Premium is US$29 a month for 50.  Both include unlimited Fit Checks, photo body and colour analysis, and your own shopping guide.  Everything is on our <a href="pricing.html" class="faq-link">pricing page</a>.</p>
+      </div>
+
+      <div class="privacy-section">
+        <div class="privacy-heading">How do I cancel?</div>
+        <p class="editorial-p">Open your Profile and tap Manage next to Plan.  It takes a couple of taps, with no one to write to.  You keep everything until the end of the month you've paid for, and we never charge you again.  When we give money back is in our <a href="refunds.html" class="faq-link">refunds policy</a>.</p>
       </div>
 
       <div class="privacy-section">
         <div class="privacy-heading">Do you keep my photos?</div>
         <p class="editorial-p">No. Photos you upload — whether for colour analysis or to check whether a piece suits you — are used to answer that one question and are never written to storage. They live only for the length of your visit. Our full privacy policy has the detail.</p>
-      </div>
-
-      <div class="privacy-section">
-        <div class="privacy-heading">What will you do with my email?</div>
-        <p class="editorial-p">Tell you when we launch. That is the whole list. We do not sell data, we do not pass your address to retailers or advertisers, and there is no newsletter you have been quietly signed up to. If you change your mind, reply to any email from us and we will remove you.</p>
       </div>
 
       <div class="privacy-section">
@@ -12376,7 +12394,7 @@ async function joinWaitlist() {
 
       <div class="privacy-section">
         <div class="privacy-heading">Do you earn money when I buy something?</div>
-        <p class="editorial-p">Sometimes.  Some shops pay us a small commission when you buy through a link from us, through affiliate networks such as Awin.  It costs you nothing extra, and it never changes what we recommend or the order we show it in: a piece has to suit you before we show it, whoever sells it.  We also earn from subscriptions, so we don't depend on you buying anything.  The same note sits above your results.  In the UK and EU, we ask before any of these links can set a cookie; if you say no, they go straight to the shop.  "Cookie settings" at the bottom of the page changes your answer.</p>
+        <p class="editorial-p">Sometimes.  Some shops pay us a small commission when you buy through a link from us, through affiliate networks such as Awin and Rakuten Advertising.  It never costs you more: you pay the shop's usual price, and the commission comes out of what the shop earns.  It helps us keep our subscriptions affordable.  And it never changes what we recommend or the order we show it in: a piece has to suit you before we show it, whoever sells it.  We also earn from subscriptions, so we don't depend on you buying anything.  The same note sits above your results.  In the UK and EU, we ask before any of these links can set a cookie; if you say no, they go straight to the shop.  "Cookie settings" at the bottom of the page changes your answer.</p>
       </div>
 
       <!-- ─────────────────────────────────────────────────────────────────
@@ -12389,12 +12407,10 @@ async function joinWaitlist() {
            The live policy is refunds.html. Reasoning is in the spec under
            "Why we do not buy things for you".
            ───────────────────────────────────────────────────────────── -->
-      <!--
       <div class="privacy-section">
         <div class="privacy-heading">Why can't you just buy it for me?</div>
         <p class="editorial-p">Because we would rather you kept hold of your own money. We could, in principle, hold your card details and complete checkouts for you. We have chosen not to — it would mean storing your payment information, and it would mean software placing real orders, in the wrong size or the wrong colour or on a sale item that cannot be returned, with nobody looking. The whole point of Prêt-à-Fit is to tell you whether something will genuinely work before you spend anything. Spending it for you sits oddly next to that. So we take you to the retailer with your size already selected where we can, and the last word stays yours.</p>
       </div>
-      -->
 
       <!-- ─────────────────────────────────────────────────────────────────
            DRAFTED FOR THE LAUNCH FAQ (28 Nov 2026) — not live yet.
@@ -12409,21 +12425,17 @@ async function joinWaitlist() {
            a rule we explain, not one we police.
            Updated with gifts (28 Nov): it points to the gift page.
            ───────────────────────────────────────────────────────────── -->
-      <!--
       <div class="privacy-section">
         <div class="privacy-heading">Can I use my account to shop for someone else?</div>
         <p class="editorial-p">Not by changing your profile to theirs, no — and the reason is the whole idea behind Prêt-à-Fit. Style is personal. Everything we suggest starts from one person: their shape, their colouring, their size, the way they like to dress. Swap your details for a friend's and back again, and the recommendations stop being right for either of you — your saved pieces and searches end up describing two different people. It is also why our <a href="terms.html" class="faq-link">terms</a> ask for one person per account. If you are shopping for someone else, <a href="#" onclick="openGiftScreen();return false;" class="faq-link">give the gift of a subscription</a> instead: three, six or twelve months of their own Prêt-à-Fit, with nothing that renews and no card for them to enter. They get recommendations made for them, and yours stay made for you. And your own profile can change whenever you do — if your shape, colouring or size moves on, you can re-do your assessments from your Profile at any time.</p>
       </div>
-      -->
 
       <!-- POST-LAUNCH FAQ (added 28 Nov 2026), parked with the one above.
            At launch, delete the comment markers. -->
-      <!--
       <div class="privacy-section">
         <div class="privacy-heading">I'm expecting. Can Prêt-à-Fit help?</div>
         <p class="editorial-p">Yes. Open your Profile and tap Edit next to "Expecting", then choose the month you're due. From then on every recommendation is suited to the stage you're at, and each search lets you say whether it's for now, later in the pregnancy, or for after the birth — a coat for January is a different coat at 20 weeks than at 36. We mix pieces from maternity ranges with ordinary clothes that work with a bump, and say which is which. We keep only the month, nothing else, and use it for nothing but your recommendations. A few weeks after that month we simply stop applying it, and you can clear it in one tap whenever you like. If you've already had your baby, there's no need to set anything: just say so in your search — "postpartum jeans with a soft waist", "a nursing-friendly dress for a wedding" — and we'll look for pieces that work now.</p>
       </div>
-      -->
 
       <!-- POST-LAUNCH FAQ (added 2 Dec 2026, with style memory, saved-piece
            emails and the new saved searches), parked with the ones above.
@@ -12431,7 +12443,6 @@ async function joinWaitlist() {
            a day, one email a day, five pieces, 25 likes, 20 searches) match
            api/price-watch.js, api/style.js and saveSearchToWishlist() — if
            one changes, change it here too, and on the privacy page. -->
-      <!--
       <div class="privacy-section">
         <div class="privacy-heading">Will you tell me if something I've saved goes on sale?</div>
         <p class="editorial-p">Yes — if you're signed in, and the shop lets us look. Tap ♥ on any piece to save it, and about once a day we check that piece's page on the shop's own site. The first time we look, we simply note its price. After that we email you when it's at least 5% cheaper than it was, or when it was sold out — in the colour we suggested, where the shop shows colours separately — and has come back in stock. If the price keeps falling we'll tell you again, but only when it has dropped at least another 5%, so a slow slide doesn't fill your inbox.</p>
@@ -12450,12 +12461,10 @@ async function joinWaitlist() {
         <div class="privacy-heading">Can I go back to an earlier search?</div>
         <p class="editorial-p">Yes. Tap "Save this search" above your results, and it appears under Saved, in Past searches — showing what you looked for, your budget and anything you asked us to avoid, and which shops the results came from. "Search again" sets the search up exactly as it was; nothing runs, and nothing is counted, until you press the search button yourself, so you can change anything first. We don't keep photos, so for a Look or Perfect pairing search you'll need to add the photo again. We keep up to 20 of your most recent saved searches.</p>
       </div>
-      -->
 
       <!-- POST-LAUNCH FAQ (added 9 Dec 2026, with the home-screen icon,
            refinements and guests remembered on their device), parked with
            the ones above.  At launch, delete the comment markers. -->
-      <!--
       <div class="privacy-section">
         <div class="privacy-heading">Is there an app?</div>
         <p class="editorial-p">Not in the app stores yet, but you can keep Prêt-à-Fit on your phone's home screen like one.  On an iPhone, open pret-a-fit.com in Safari, tap the Share button, then "Add to Home Screen".  On Android, open it in Chrome, tap the ⋮ menu, then "Add to Home screen" or "Install app".</p>
@@ -12470,7 +12479,6 @@ async function joinWaitlist() {
         <div class="privacy-heading">Do I need an account?</div>
         <p class="editorial-p">No.  Without one, your answers are kept in your browser on that device, so next time you can carry on where you left off.  An account keeps your profile, saved pieces and searches on any device, and is needed for emails about pieces you save.  If you share a device and use it without an account, tap "Forget me on this device" on your Profile when you're done.</p>
       </div>
-      -->
 
       <div class="privacy-section">
         <div class="privacy-heading">Something else?</div>
