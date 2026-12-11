@@ -878,6 +878,158 @@ export function watchWhy(x) {
   return 'notfound';
 }
 
+/* ── Fit Check: details from the shop's page (11 Dec 2026) ────────────────
+   A photo can't show fabric, stretch, length, the model's size or "runs
+   small".  When someone pastes the piece's link, we read those from the page
+   and pass them to the fit check as product information.  Shop pages are
+   written by other people, so the text is cut short, stripped of anything
+   that looks like markup, and handed over clearly marked as product data,
+   never as instructions. */
+const DETAIL_CHARS = 1800;
+const DETAIL_PATTERNS = [
+  /\b\d{1,3}\s?%\s?(?:organic\s|recycled\s|virgin\s|merino\s|mulberry\s)?[a-z]{3,}/i,          // 95% cotton
+  /\bmodel(?:'s)?\s+(?:is|wears|wearing|height)\b/i,                                         // model is 5'9" and wears…
+  /\b(?:true to size|runs (?:small|large|big|true)|size (?:up|down)|fits? (?:small|large|true)|relaxed fit|slim fit|regular fit|oversized fit|loose fit|fitted|cropped)\b/i,
+  /\b(?:length|inseam|rise|hem|sleeve|bust|waist|hips?|chest)\b[^.]{0,40}\d+(?:\.\d+)?\s?(?:cm|mm|in\b|inches|")/i,
+  /\b(?:stretch|non-stretch|no stretch|lined|unlined|lightweight|heavyweight|midweight|sheer|opaque|machine wash|hand wash|dry clean)\b/i
+];
+
+function cleanDetailText(t) {
+  return decodeEntities(String(t || ''))
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[<>{}`]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function pageVisibleText(html) {
+  return decodeEntities(html
+    .replace(/<head[\s\S]*?<\/head>/i, ' ')
+    .replace(/<title[\s\S]*?<\/title>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<(?:br|\/p|\/li|\/div|\/h\d|\/tr)[^>]*>/gi, '. ')
+    .replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .replace(/([.!?])(?:\s*\.)+/g, '$1');
+}
+
+/* The product's own data (JSON-LD), if the page has it. */
+function productJsonLd(html) {
+  const blocks = html.match(/<script[^>]+type=["']application\/ld\+json["'][^>]*>[\s\S]*?<\/script>/gi) || [];
+  const found = [];
+  const visit = (o) => {
+    if (!o || typeof o !== 'object' || found.length > 3) return;
+    if (Array.isArray(o)) { o.forEach(visit); return; }
+    const t = [].concat(o['@type'] || []).map(String);
+    if (t.some(x => /(?:^|\/)(?:Product|ProductGroup)$/.test(x))) found.push(o);
+    if (o['@graph']) visit(o['@graph']);
+  };
+  for (const b of blocks.slice(0, 12)) {
+    const body = b.replace(/^<script[^>]*>/i, '').replace(/<\/script>$/i, '');
+    try { visit(JSON.parse(body)); } catch {}
+  }
+  return found[0] || null;
+}
+
+export function extractProductDetails(html) {
+  const lines = [];
+  const add = (label, v, max) => {
+    const t = cleanDetailText(Array.isArray(v) ? v.join(', ') : v).slice(0, max || 300);
+    if (t && !lines.some(l => l.endsWith(t))) lines.push(label + ': ' + t);
+  };
+  const ld = productJsonLd(html);
+  if (ld) {
+    add('Name', ld.name, 200);
+    add('Brand', ld.brand && (typeof ld.brand === 'object' ? ld.brand.name : ld.brand), 80);
+    add('Colour', ld.color, 80);
+    add('Material', ld.material, 200);
+    add('Description', ld.description, 700);
+    const props = [].concat(ld.additionalProperty || []).slice(0, 8)
+      .map(p => p && p.name && p.value ? cleanDetailText(p.name) + ' ' + cleanDetailText(p.value) : '')
+      .filter(Boolean);
+    if (props.length) add('Details', props.join('; '), 300);
+  }
+  if (!lines.some(l => l.startsWith('Description:'))) {
+    const pick = (re) => { const m = html.match(re); return m ? m[1] : ''; };
+    add('Description', pick(/<meta[^>]+property=["']og:description["'][^>]*content=["']([^"']*)["']/i)
+      || pick(/<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)["']/i), 500);
+  }
+  // Sentences on the page about fabric, fit, length and the model.
+  const text = pageVisibleText(html);
+  const snippets = [];
+  for (const sentence of text.split(/(?<=[.!?])\s+|\s{2,}|\s•\s|\s\|\s/)) {
+    const s = sentence.trim();
+    if (s.length < 6 || s.length > 220) continue;
+    if (!DETAIL_PATTERNS.some(re => re.test(s))) continue;
+    const k = s.toLowerCase();
+    if (snippets.some(x => x.toLowerCase() === k) || lines.some(l => l.toLowerCase().includes(k))) continue;
+    snippets.push(s);
+    if (snippets.length >= 10) break;
+  }
+  if (snippets.length) add('From the page', snippets.join(' | '), 900);
+  return lines.join('\n').slice(0, DETAIL_CHARS);
+}
+
+/* Reads one product page for the Fit Check.  Returns { ok, why, … }. */
+export async function readProductPage(url) {
+  if (!isCheckableUrl(url)) return { ok: false, why: 'badurl' };
+  let r;
+  try { r = await fetchWithTimeout(url, 'GET'); } catch { return { ok: false, why: 'blocked' }; }
+  if (r.status === 404 || r.status === 410) return { ok: false, why: 'notfound' };
+  if (r.status >= 400) return { ok: false, why: 'blocked' };
+  if (!(r.headers.get('content-type') || '').includes('text/html')) return { ok: false, why: 'blocked' };
+  let html = '';
+  try { html = await readCapped(r, CHECK_BYTES); } catch { return { ok: false, why: 'blocked' }; }
+  const facts = extractPageFacts(html);
+  const titleText = (facts.title + ' ' + facts.ogTitle).trim();
+  if (BLOCK_PAGE_TITLES.test(titleText)) return { ok: false, why: 'blocked' };
+  if (!titleText && !facts.isProduct && visibleTextLength(html) < 200) return { ok: false, why: 'blocked' };
+  if (DEAD_PAGE_PHRASES.some(p => html.toLowerCase().slice(0, 6000).includes(p))) return { ok: false, why: 'notfound' };
+  const finalUrl = r.url || url;
+  if (looksLikeCategoryUrl(finalUrl) && (facts.isListing || !facts.isProduct)) return { ok: false, why: 'listing' };
+  const details = extractProductDetails(html);
+  const image = cleanImageUrl(facts.image, finalUrl);
+  if (!details && !image) return { ok: false, why: 'blocked' };
+  return { ok: true, why: 'ok', title: cleanDetailText(facts.ogTitle || facts.title).slice(0, 200),
+           details, image, price: facts.price, currency: facts.currency, stock: facts.stock };
+}
+
+/* A product photo, fetched here (not by the browser, which shops' image
+   servers often refuse) so a Fit Check can run from a link alone. */
+const FIT_IMAGE_BYTES = 3.5 * 1024 * 1024;   // Anthropic's limit is 5 MB a photo
+export async function fetchProductImage(url) {
+  if (!isCheckableUrl(url)) return null;
+  let r;
+  try {
+    r = await fetch(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(8000),
+      headers: Object.assign({}, BROWSER_HEADERS, { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' }) });
+  } catch { return null; }
+  if (!r.ok || (r.url && !isCheckableUrl(r.url))) return null;
+  const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(type)) return null;
+  const chunks = []; let total = 0;
+  try {
+    if (r.body && r.body.getReader) {
+      const reader = r.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.length;
+        if (total > FIT_IMAGE_BYTES) { try { reader.cancel(); } catch {} return null; }
+        chunks.push(Buffer.from(value));
+      }
+    } else {
+      const b = Buffer.from(await r.arrayBuffer());
+      if (b.length > FIT_IMAGE_BYTES) return null;
+      chunks.push(b); total = b.length;
+    }
+  } catch { return null; }
+  if (total < 1000) return null;   // a tracking pixel, not a photo
+  return { data: Buffer.concat(chunks).toString('base64'), mediaType: type };
+}
+
 export async function checkProductPage(url, name, colour) {
   if (!isCheckableUrl(url)) return { url, alive: false, reason: 'bad url' };
   let r;
@@ -1051,6 +1203,19 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, refunded: back });
   }
 
+  // ── Fit Check: read the piece's page (11 Dec 2026) ──────────────────────
+  // One link the person pasted.  No AI call; counted like a link check.
+  if (req.body.productDetails === true) {
+    const g = await gate(req, 'check');
+    if (!g.ok) return res.status(g.status).json({ error: g.error, reason: g.reason });
+    const url = cleanProductUrl(String(req.body.url || '').trim().slice(0, 2000));
+    const x = await readProductPage(url);
+    console.log('[FITLINK]', x.ok ? 'read' : x.why, (x.details || '').length, 'chars', x.image ? 'photo' : 'no photo');
+    return res.status(200).json(Object.assign({ ok: x.ok, why: x.why, cleanUrl: url },
+      x.ok ? { title: x.title || '', details: x.details || '', image: x.image || '',
+               price: x.price ? String(x.price).slice(0, 20) : '', currency: String(x.currency || '').slice(0, 5) } : {}));
+  }
+
   // ── URL validation mode ──────────────────────────────────────────────────
   // The frontend sends a list of URLs and we check which ones are alive.
   if (validateUrls) {
@@ -1191,6 +1356,17 @@ export default async function handler(req, res) {
   const isFitCheck = resolvedMode === 'fitcheck';
   const isGuide = resolvedMode === 'guide';
 
+  // A Fit Check from a link with no photo (11 Dec 2026): the photo comes from
+  // the shop's page.  Fetched before the check is counted, so a photo we
+  // can't load doesn't use one up.
+  let fitPhoto = null;
+  if (isFitCheck && !imageBase64 && typeof req.body.imageUrl === 'string' && req.body.imageUrl) {
+    const g = await gate(req, 'check');
+    if (!g.ok) return res.status(g.status).json({ error: g.error, reason: g.reason });
+    fitPhoto = await fetchProductImage(req.body.imageUrl.slice(0, 1000));
+    if (!fitPhoto) return res.status(422).json({ error: "We couldn't load the photo from that page.  Please upload a screenshot of the piece instead.  This check hasn't been counted.", reason: 'noimage' });
+  }
+
   // Limits and counting, on the server (8 Dec 2026) — see api/usage.js.
   const usage = await gate(req, isOutfitSearch ? 'search' : isFitCheck ? 'fitcheck' : isGuide ? 'guide' : 'light',
     isOutfitSearch ? String(req.body.ticket || '').slice(0, 40) : '');
@@ -1207,6 +1383,11 @@ export default async function handler(req, res) {
   } else if (imageBase64) {
     messageContent = [
       { type: 'image', source: { type: 'base64', media_type: imageMediaType || 'image/jpeg', data: imageBase64 } },
+      { type: 'text', text: cleanPrompt }
+    ];
+  } else if (fitPhoto) {
+    messageContent = [
+      { type: 'image', source: { type: 'base64', media_type: fitPhoto.mediaType, data: fitPhoto.data } },
       { type: 'text', text: cleanPrompt }
     ];
   } else {
