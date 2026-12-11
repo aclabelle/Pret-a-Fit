@@ -6402,7 +6402,7 @@ async function runFitCheck() {
   session.fitCheckPageDetails = '';
   session.fitCheckPageNote = '';
   session.fitCheckCleanLink = '';
-  let pageImage = '';
+  let pageImage = '', pageImages = [];
   if (linkUrl) {
     area.innerHTML = `<div class="status-msg"><div class="spinner"></div>Reading the shop\u2019s page…</div>`;
     const page = await readFitCheckLink(linkUrl);
@@ -6410,6 +6410,8 @@ async function runFitCheck() {
     if (page.ok) {
       session.fitCheckPageDetails = String(page.details || '');
       pageImage = String(page.image || '');
+      pageImages = (Array.isArray(page.images) ? page.images : []).filter(u => typeof u === 'string' && u).slice(0, 3);
+      if (!pageImages.length && pageImage) pageImages = [pageImage];
       if (!session.fitCheckPageDetails) session.fitCheckPageNote = 'The shop\u2019s page had no extra details, so this is from the photo.';
     } else {
       const why = page.why === 'notfound' ? 'that page wasn\u2019t found'
@@ -6440,7 +6442,7 @@ async function runFitCheck() {
         mode: 'fitcheck'   // tells api/search: no web search, bigger token budget
       }, session.fitCheckPhoto
         ? { imageBase64: session.fitCheckPhoto, imageMediaType: session.fitCheckMediaType || 'image/jpeg' }
-        : { imageUrl: pageImage }))
+        : { imageUrl: pageImage, imageUrls: pageImages }))
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {

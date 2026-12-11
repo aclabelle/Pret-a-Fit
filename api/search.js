@@ -990,25 +990,57 @@ export async function readProductPage(url) {
   const finalUrl = r.url || url;
   if (looksLikeCategoryUrl(finalUrl) && (facts.isListing || !facts.isProduct)) return { ok: false, why: 'listing' };
   const details = extractProductDetails(html);
-  const image = cleanImageUrl(facts.image, finalUrl);
-  if (!details && !image) return { ok: false, why: 'blocked' };
+  const images = productImageCandidates(html, finalUrl, facts.image);
+  if (!details && !images.length) return { ok: false, why: 'blocked' };
   return { ok: true, why: 'ok', title: cleanDetailText(facts.ogTitle || facts.title).slice(0, 200),
-           details, image, price: facts.price, currency: facts.currency, stock: facts.stock };
+           details, image: images[0] || '', images, price: facts.price, currency: facts.currency, stock: facts.stock };
+}
+
+/* Up to three photo addresses from the page, best first: the main one, then
+   the product data's.  If the first won't load, the next is tried. */
+export function productImageCandidates(html, pageUrl, first) {
+  const out = [];
+  const push = (u) => { const c = sizedImageUrl(cleanImageUrl(u, pageUrl)); if (c && !out.includes(c) && out.length < 3) out.push(c); };
+  push(first);
+  const ld = productJsonLd(html);
+  if (ld) [].concat(ld.image || []).slice(0, 4).forEach(i => push(typeof i === 'object' && i ? (i.url || i.contentUrl) : i));
+  const tw = html.match(/<meta[^>]+name=["']twitter:image(?::src)?["'][^>]*content=["']([^"']+)["']/i);
+  if (tw) push(decodeEntities(tw[1]));
+  return out;
+}
+
+/* Shopify shops' photos can be huge; their image server will shrink them on
+   request (width=…).  Other addresses are left as they are. */
+export function sizedImageUrl(u) {
+  if (!u) return '';
+  try {
+    const x = new URL(u);
+    if (x.hostname === 'cdn.shopify.com' || x.pathname.includes('/cdn/shop/')) {
+      x.searchParams.set('width', '1200');
+      return x.toString();
+    }
+  } catch {}
+  return u;
 }
 
 /* A product photo, fetched here (not by the browser, which shops' image
    servers often refuse) so a Fit Check can run from a link alone. */
 const FIT_IMAGE_BYTES = 3.5 * 1024 * 1024;   // Anthropic's limit is 5 MB a photo
+// Only the kinds of photo the AI reads: asking for AVIF (as browsers do)
+// makes some image servers — Shopify's, 11 Dec 2026 — send a kind it can't.
+const FIT_IMAGE_ACCEPT = 'image/jpeg,image/png;q=0.9,image/webp;q=0.8,image/gif;q=0.5';
 export async function fetchProductImage(url) {
-  if (!isCheckableUrl(url)) return null;
+  const fail = (why) => { console.log('[FITPHOTO] failed:', why, String(url).slice(0, 120)); return null; };
+  if (!isCheckableUrl(url)) return fail('bad address');
   let r;
   try {
     r = await fetch(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(8000),
-      headers: Object.assign({}, BROWSER_HEADERS, { Accept: 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' }) });
-  } catch { return null; }
-  if (!r.ok || (r.url && !isCheckableUrl(r.url))) return null;
+      headers: Object.assign({}, BROWSER_HEADERS, { Accept: FIT_IMAGE_ACCEPT }) });
+  } catch (e) { return fail('unreachable'); }
+  if (!r.ok) return fail('HTTP ' + r.status);
+  if (r.url && !isCheckableUrl(r.url)) return fail('redirected to a bad address');
   const type = (r.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-  if (!/^image\/(jpeg|png|webp|gif)$/.test(type)) return null;
+  if (!/^image\/(jpeg|png|webp|gif)$/.test(type)) return fail('type ' + type);
   const chunks = []; let total = 0;
   try {
     if (r.body && r.body.getReader) {
@@ -1017,16 +1049,16 @@ export async function fetchProductImage(url) {
         const { done, value } = await reader.read();
         if (done) break;
         total += value.length;
-        if (total > FIT_IMAGE_BYTES) { try { reader.cancel(); } catch {} return null; }
+        if (total > FIT_IMAGE_BYTES) { try { reader.cancel(); } catch {} return fail('too big'); }
         chunks.push(Buffer.from(value));
       }
     } else {
       const b = Buffer.from(await r.arrayBuffer());
-      if (b.length > FIT_IMAGE_BYTES) return null;
+      if (b.length > FIT_IMAGE_BYTES) return fail('too big');
       chunks.push(b); total = b.length;
     }
-  } catch { return null; }
-  if (total < 1000) return null;   // a tracking pixel, not a photo
+  } catch { return fail('read error'); }
+  if (total < 1000) return fail('too small');   // a tracking pixel, not a photo
   return { data: Buffer.concat(chunks).toString('base64'), mediaType: type };
 }
 
@@ -1212,7 +1244,7 @@ export default async function handler(req, res) {
     const x = await readProductPage(url);
     console.log('[FITLINK]', x.ok ? 'read' : x.why, (x.details || '').length, 'chars', x.image ? 'photo' : 'no photo');
     return res.status(200).json(Object.assign({ ok: x.ok, why: x.why, cleanUrl: url },
-      x.ok ? { title: x.title || '', details: x.details || '', image: x.image || '',
+      x.ok ? { title: x.title || '', details: x.details || '', image: x.image || '', images: x.images || [],
                price: x.price ? String(x.price).slice(0, 20) : '', currency: String(x.currency || '').slice(0, 5) } : {}));
   }
 
@@ -1360,10 +1392,15 @@ export default async function handler(req, res) {
   // the shop's page.  Fetched before the check is counted, so a photo we
   // can't load doesn't use one up.
   let fitPhoto = null;
-  if (isFitCheck && !imageBase64 && typeof req.body.imageUrl === 'string' && req.body.imageUrl) {
+  const photoUrls = (Array.isArray(req.body.imageUrls) ? req.body.imageUrls : [req.body.imageUrl])
+    .filter(u => typeof u === 'string' && u).slice(0, 3);
+  if (isFitCheck && !imageBase64 && photoUrls.length) {
     const g = await gate(req, 'check');
     if (!g.ok) return res.status(g.status).json({ error: g.error, reason: g.reason });
-    fitPhoto = await fetchProductImage(req.body.imageUrl.slice(0, 1000));
+    for (const u of photoUrls) {
+      fitPhoto = await fetchProductImage(sizedImageUrl(u.slice(0, 1000)));
+      if (fitPhoto) break;
+    }
     if (!fitPhoto) return res.status(422).json({ error: "We couldn't load the photo from that page.  Please upload a screenshot of the piece instead.  This check hasn't been counted.", reason: 'noimage' });
   }
 
