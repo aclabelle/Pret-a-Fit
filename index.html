@@ -2296,6 +2296,12 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   color: var(--ink);
 }
 .plan-option-price span { font-family: system-ui, sans-serif; font-size: 0.75rem; color: var(--charcoal); }
+.plan-free-note {
+  font-size: 13px; line-height: 1.6; color: var(--charcoal);
+  border-left: 2px solid var(--bark); padding: 2px 0 2px 12px; margin: 0 0 1.1rem; text-align: left;
+}
+.plan-free-note strong { color: var(--ink); font-weight: 500; }
+.plan-free-note a { color: var(--bark); }
 .plan-option-detail {
   font-size: 12px;
   line-height: 1.55;
@@ -3479,6 +3485,12 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
           <div class="occasion-parent-name">Fit check</div>
           <div class="occasion-parent-hint">I'm about to buy something</div>
         </div>
+        <!-- Its own tile since 11 Dec 2026: a tester didn't think to look for
+             "Just browsing" under Occasion.  Still under Occasion too. -->
+        <div class="occasion-parent" data-id="browse" onclick="selectTier0('browse', this)">
+          <div class="occasion-parent-name">Just browsing</div>
+          <div class="occasion-parent-hint">Surprise me with what suits me</div>
+        </div>
       </div>
       <!-- Tier 1: the 8 occasion categories (shown when Occasion is picked) -->
       <div id="occasionTier1" class="occasion-tier1-wrap" style="display:none;">
@@ -4583,7 +4595,8 @@ function buildOccasions() {
   const coming = upcomingHolidays();
   const seasonal = occasions.find(o => o.id === 'seasonal');
   seasonal.hint = coming.length ? coming.slice(0, 2).map(h => h.label).join(', ') + (coming.length > 2 ? ' & more' : '') : '';
-  const occasionOnlyList = occasions.filter(o => o.id !== 'specific' && o.id !== 'shoplook' && (o.id !== 'seasonal' || coming.length));
+  // "Just browsing" has its own tile since 11 Dec 2026, so it isn't listed here twice.
+  const occasionOnlyList = occasions.filter(o => o.id !== 'specific' && o.id !== 'shoplook' && o.id !== 'browse' && (o.id !== 'seasonal' || coming.length));
   document.getElementById('occasionParents').innerHTML = occasionOnlyList.map(o =>
     `<div class="occasion-sub" data-id="${o.id}" onclick="selectOccasionParent('${o.id}')">
       <div class="occasion-sub-name">${o.name}</div>
@@ -4592,6 +4605,8 @@ function buildOccasions() {
   ).join('');
 }
 buildOccasions();
+
+const BROWSE_OCCASION_CHILD = 'surprise me — show a curated selection of beautiful things across any category';
 
 function selectTier0(type, el) {
   // Highlight the tier-0 tile
@@ -4633,6 +4648,14 @@ function selectTier0(type, el) {
   if (type === 'occasion') {
     buildOccasions();   // "Coming up" changes with the date and the shipping country
     document.getElementById('occasionTier1').style.display = 'block';
+  } else if (type === 'browse') {
+    // The same search as Occasion → Just browsing.
+    session.occasionParent = 'browse';
+    session.occasionChild = BROWSE_OCCASION_CHILD;
+    document.getElementById('occasionChildren').innerHTML = `
+      <p style="font-size:12px;color:var(--charcoal);line-height:1.6;margin:4px 0 0;">
+        No plan needed.  We'll pick a mix of pieces that suit your shape, colouring and budget.
+      </p>`;
   } else if (type === 'item') {
     session.occasionParent = 'specific';
     document.getElementById('occasionChildren').innerHTML = `
@@ -4760,8 +4783,15 @@ function selectTier0(type, el) {
 
 function selectOccasionParent(id) {
   // Only clear selection within the tier-1 grid (not tier-0 tiles)
+  const subEl = document.querySelector(`#occasionParents .occasion-sub[data-id="${id}"]`);
+  if (!subEl) {
+    // "Just browsing" isn't in this list since it got its own tile (11 Dec 2026).
+    const tile = id === 'browse' && document.querySelector('#occasionTier0 .occasion-parent[data-id="browse"]');
+    if (tile) selectTier0('browse', tile);
+    return;
+  }
   document.querySelectorAll('#occasionParents .occasion-sub').forEach(p => p.classList.remove('selected'));
-  document.querySelector(`#occasionParents .occasion-sub[data-id="${id}"]`).classList.add('selected');
+  subEl.classList.add('selected');
   session.occasionParent = id;
   session.occasionChild = '';
   session.specificItem = '';
@@ -4777,7 +4807,7 @@ function selectOccasionParent(id) {
     return;
   }
   if (occ.children.length === 0) {
-    session.occasionChild = 'surprise me — show a curated selection of beautiful things across any category';
+    session.occasionChild = BROWSE_OCCASION_CHILD;
     childContainer.innerHTML = '';
     return;
   }
@@ -5679,6 +5709,7 @@ let affiliateCfg = null;
 // is kept on this device (and on their account if signed in, so the price
 // emails follow it); "Cookie settings" at the bottom of the app changes it.
 let consentRegion = true;
+let visitorCountry = '';   // two letters from the server, '' if unknown (11 Dec 2026)
 const CONSENT_KEY = 'pf_affiliate_consent';
 // Consent records (10 Dec 2026): every Accept or Reject is also recorded on
 // our server under a random code made on the device (no name or email), and
@@ -5735,6 +5766,7 @@ async function loadAffiliateConfig() {
     affiliateCfg = good('awin') || good('rakuten')
       ? { awin: good('awin') ? c.awin : null, rakuten: good('rakuten') ? c.rakuten : null } : null;
     consentRegion = !(d && d.consentRegion === false);
+    visitorCountry = d && typeof d.country === 'string' && /^[A-Z]{2}$/.test(d.country) ? d.country : '';
   } catch (e) { affiliateCfg = null; }
   adoptAccountConsent();
   refreshShopLinks();
@@ -5834,12 +5866,31 @@ function updateCookieSettingsLinks() {
 function refreshShopLinks() {
   document.querySelectorAll('a[data-shop-url]').forEach(a => {
     const u = a.getAttribute('data-shop-url');
-    a.setAttribute('href', shopLink(u, a.getAttribute('data-ref') || ''));
-    a.setAttribute('rel', shopRel(u));
+    const n = a.getAttribute('data-shop-name') || '';
+    a.setAttribute('href', shopLink(u, a.getAttribute('data-ref') || '', n));
+    a.setAttribute('rel', shopRel(u, n));
   });
 }
 
-function affiliateAdvertiser(url, network) {
+/* Same as brandKey / isNoTrackBrand in lib/affiliate.js (11 Dec 2026): a
+   piece by a brand its programme won't allow tracked links to gets the
+   shop's own link, but is still recommended. */
+function brandKey(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+function isNoTrackBrand(url, name, brands) {
+  if (!Array.isArray(brands) || !brands.length) return false;
+  let slug = '';
+  try { slug = brandKey(decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop() || '')); } catch (e) {}
+  const n = brandKey(name);
+  return brands.some(b => {
+    const k = brandKey(b);
+    return !!k && [slug, n].some(x => x === k || x.startsWith(k + '-'));
+  });
+}
+
+function affiliateAdvertiser(url, network, name) {
   network = network || 'awin';
   if (!affiliateCfg || !affiliateCfg[network]) return null;
   let u;
@@ -5847,39 +5898,47 @@ function affiliateAdvertiser(url, network) {
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
   const host = u.hostname.toLowerCase().replace(/^www\./, '');
   const path = u.pathname.toLowerCase();
-  let best = null;
+  // Same rules as advertiserFor in lib/affiliate.js: an entry for the
+  // visitor's country wins; entries for other countries are skipped.
+  let best = null, bestScore = -1;
   affiliateCfg[network].advertisers.forEach(a => {
     const hostOk = host === a.host || host.endsWith('.' + a.host);
     const pathOk = !a.path || path === a.path || path.startsWith(a.path + '/');
-    if (hostOk && pathOk && (!best || a.path.length > best.path.length)) best = a;
+    const list = Array.isArray(a.countries) ? a.countries : [];
+    const countryOk = !list.length || (visitorCountry && list.includes(visitorCountry));
+    if (!hostOk || !pathOk || !countryOk) return;
+    const score = a.path.length * 2 + (list.length ? 1 : 0);
+    if (score > bestScore) { best = a; bestScore = score; }
   });
+  if (best && isNoTrackBrand(url, name, best.noTrack)) return null;
   return best;
 }
 
 /* Which network a link goes through right now: 'awin', 'rakuten' or ''. */
-function shopNetwork(url) {
+function shopNetwork(url, name) {
   const consent = affiliateConsent();
   if (!consent) return '';                        // not agreed (UK/EU): the shop's own link
-  if (affiliateAdvertiser(url, 'awin')) return 'awin';
+  if (affiliateAdvertiser(url, 'awin', name)) return 'awin';
   // Rakuten: outside the UK/EU only, for now.
-  if (consent === 'notneeded' && affiliateAdvertiser(url, 'rakuten')) return 'rakuten';
+  if (consent === 'notneeded' && affiliateAdvertiser(url, 'rakuten', name)) return 'rakuten';
   return '';
 }
 
-function shopLink(url, ref) {
+// name: the piece's name, for brands a programme won't allow tracked links to.
+function shopLink(url, ref, name) {
   if (typeof url !== 'string' || !url) return url;
   if (/^https?:\/\/(www\.)?awin1\.com\//i.test(url)) return url;
   if (/^https?:\/\/click\.linksynergy\.com\//i.test(url)) return url;
-  const net = shopNetwork(url);
+  const net = shopNetwork(url, name);
   const cleanRef = String(ref || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 50);
   if (net === 'rakuten') {
-    const r = affiliateAdvertiser(url, 'rakuten');
+    const r = affiliateAdvertiser(url, 'rakuten', name);
     return 'https://click.linksynergy.com/deeplink?id=' + encodeURIComponent(affiliateCfg.rakuten.pub) + '&mid=' + r.mid +
       (cleanRef ? '&u1=' + cleanRef : '') + '&murl=' + encodeURIComponent(url);
   }
   if (net !== 'awin') return url;
   const consent = affiliateConsent();
-  const a = affiliateAdvertiser(url, 'awin');
+  const a = affiliateAdvertiser(url, 'awin', name);
   const rec = consent === 'yes' ? readConsentRecord() : null;
   return 'https://www.awin1.com/cread.php?awinmid=' + a.mid + '&awinaffid=' + affiliateCfg.awin.pub +
     (consent === 'yes' ? '&cons=1' : '') +
@@ -5889,8 +5948,8 @@ function shopLink(url, ref) {
 }
 
 /* rel for a shop link: "sponsored" when it goes through a network. */
-function shopRel(url) {
-  return shopNetwork(url) ? 'sponsored noopener' : 'noopener';
+function shopRel(url, name) {
+  return shopNetwork(url, name) ? 'sponsored noopener' : 'noopener';
 }
 
 /* Above every set of results and the Saved list — shown whether or not a
@@ -5922,7 +5981,7 @@ function renderProducts(items, offset=0) {
   return items.map((item, i) => {
     const idx = offset + i;
     return `<div class="product-card">
-      <a href="${esc(shopLink(item.url, 'search'))}" data-shop-url="${esc(item.url)}" data-ref="search" target="_blank" rel="${shopRel(item.url)}" style="text-decoration:none;color:inherit;">
+      <a href="${esc(shopLink(item.url, 'search', item.name))}" data-shop-url="${esc(item.url)}" data-shop-name="${esc(item.name || '')}" data-ref="search" target="_blank" rel="${shopRel(item.url, item.name)}" style="text-decoration:none;color:inherit;">
         <div class="product-image-wrap">${makeImgHtml(item, idx)}</div>
         <div class="product-retailer">${esc(item.retailer)}</div>
         <div class="product-name">${esc(item.name)}</div>
@@ -7381,6 +7440,8 @@ function openPlanModal(mode) {
   const consentBox = document.getElementById('planConsent');
   const btn = document.getElementById('planContinueBtn');
   document.getElementById('planError').textContent = '';
+  const freeNote = document.getElementById('planFreeNote');
+  if (freeNote) freeNote.style.display = 'none';
 
   if (planModalMode === 'downgrade') {
     const until = formatShortDate(billingInfo().premiumUntil || billingInfo().periodEnd || billingInfo().nextBilledAt);
@@ -7427,6 +7488,11 @@ function openPlanModal(mode) {
       consentWrap.style.display = 'none';
       btn.textContent = 'Create an account to continue';
       sub.textContent += '  You\'ll create a free account first, so your plan is yours on any device.';
+    }
+    if (freeNote) {
+      freeNote.innerHTML = '<strong>Not ready yet?</strong>  You can use Prêt-à-Fit for free: 1 search and 3 Fit Checks, with no card needed.  '
+        + '<a href="pricing.html" target="_blank" rel="noopener">Compare everything</a>';
+      freeNote.style.display = '';
     }
     // Picked a plan before signing up?  Pick it again for them.
     const remembered = !isGuestUser() && takePlanChoice();
@@ -10539,7 +10605,7 @@ function renderWishlistItems() {
   if (note) note.innerHTML = commissionNoteHtml();
   grid.innerHTML = wishlistItems.map((item, i) => {
     return '<div class="product-card">' +
-      '<a href="' + esc(shopLink(item.url, 'saved')) + '" data-shop-url="' + esc(item.url) + '" data-ref="saved" target="_blank" rel="' + shopRel(item.url) + '" style="text-decoration:none;color:inherit;">' +
+      '<a href="' + esc(shopLink(item.url, 'saved', item.name)) + '" data-shop-url="' + esc(item.url) + '" data-shop-name="' + esc(item.name || '') + '" data-ref="saved" target="_blank" rel="' + shopRel(item.url, item.name) + '" style="text-decoration:none;color:inherit;">' +
         '<div class="product-image-wrap">' + makeImgHtml(item, 'w' + i) + '</div>' +
         '<div class="product-retailer">' + esc(item.retailer || '') + '</div>' +
         '<div class="product-name">' + esc(item.name || '') + '</div>' +
@@ -10748,7 +10814,10 @@ function rerunSearch(idx) {
   if (!s || !s.params) return;
   const p = s.params;
   const kind = p.kind || searchKindOf(p.occasionParent);
-  const tileId = kind === 'look' ? 'look' : kind;   // tier-0 tile ids: occasion, item, look, pairing
+  // tier-0 tile ids: occasion, item, look, pairing, browse.  A saved
+  // "Just browsing" search (kind 'occasion', occasionParent 'browse') re-runs
+  // through the Just browsing tile.
+  const tileId = p.occasionParent === 'browse' ? 'browse' : kind === 'look' ? 'look' : kind;
   goTo('screen-app');
   setTimeout(() => {
     const tile = document.querySelector('#occasionTier0 .occasion-parent[data-id="' + tileId + '"]');
@@ -12217,6 +12286,9 @@ async function joinWaitlist() {
     <p class="paywall-sub" id="planSub" style="margin-bottom:1.5rem;"></p>
 
     <div class="plan-options" id="planOptions"></div>
+    <!-- What's free, for anyone not subscribed (11 Dec 2026): a tester on a
+         phone saw only the paid plans here and couldn't tell what was free. -->
+    <p class="plan-free-note" id="planFreeNote" style="display:none;"></p>
     <p class="plan-legal" id="planCodeNote" style="display:none;color:var(--bark);margin-bottom:0.9rem;"></p>
 
     <div id="planConsentWrap">

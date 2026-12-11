@@ -113,7 +113,7 @@ export function buildAlertEmail(firstName, alerts, unsubscribeUrl, cfg = affilia
       const item = Object.assign({}, a.item, { name: withoutShopName(a.item.name, a.item.retailer, noShop), retailer: '' });
       return Object.assign({}, a, { item, url: SAVED_URL, inApp: true });
     }
-    return Object.assign({}, a, { url: affiliateLink(a.url, 'email', cfg, consent, consentId) });
+    return Object.assign({}, a, { url: affiliateLink(a.url, 'email', cfg, consent, consentId, '', a.item.name) });
   });
   const one = list.length === 1 ? list[0] : null;
   const subject = one

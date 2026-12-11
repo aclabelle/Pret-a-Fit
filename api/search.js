@@ -1010,11 +1010,15 @@ export default async function handler(req, res) {
 
   // consentRegion: whether this visitor is in the UK or EU (from Vercel's
   // country header), so the app knows to ask before using Awin links.
+  // country: the same header, so a brand with one programme per country
+  // (Bloomingdale's UK and Australia, 11 Dec 2026) gets the right one.
   // "private" so a shared cache never hands one country's answer to another.
   if (req.body.affiliateConfig) {
     res.setHeader('Cache-Control', 'private, max-age=300');
+    const country = String(req.headers['x-vercel-ip-country'] || '').toUpperCase();
     return res.status(200).json({ config: affiliateConfig(),
-      consentRegion: consentNeeded(req.headers['x-vercel-ip-country']) });
+      consentRegion: consentNeeded(country),
+      country: /^[A-Z]{2}$/.test(country) ? country : '' });
   }
 
   // ── A photo that wouldn't display (added 29 Nov 2026) ────────────────────
