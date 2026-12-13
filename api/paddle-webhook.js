@@ -39,6 +39,7 @@
 import crypto from 'node:crypto';
 import { createClerkClient } from '@clerk/backend';
 import { recordGiftPurchase } from './gift.js';
+import { addStats } from '../lib/store.js';   // "Subscribed" in the weekly report's visitor steps (13 Dec 2026)
 
 // Which Paddle price is which plan.  Sandbox and live prices have DIFFERENT
 // IDs — when you go live, add the live IDs here (and in api/billing.js and
@@ -283,5 +284,7 @@ export async function POST(request) {
   }
 
   console.log('[PADDLE] ' + type + ' → ' + user.id + ' ' + incoming.tier + ' ' + incoming.subscriptionStatus);
+  // Counted once, when the subscription is first created (13 Dec 2026).
+  if (type === 'subscription.created') { try { await addStats({ step_subscribed: 1 }); } catch (e) {} }
   return json({ received: true });
 }

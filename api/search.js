@@ -14,8 +14,9 @@
    must therefore send its own mode and get its own branch below.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { addStats, shopOf, pipeline, storeReady } from '../lib/store.js';   // running totals for the weekly report (2 Dec 2026)
-import { gate, afterSearch, refundSearch } from '../lib/usage.js';
+import { addStats, shopOf, pipeline, storeReady, VISIT_STEPS, VISIT_SOURCES } from '../lib/store.js';   // running totals for the weekly report (2 Dec 2026)
+import { gate, afterSearch, refundSearch, stepAllowed, isOwnerRequest } from '../lib/usage.js';
+import { cleanExample, readExample, saveExample, clearExample } from '../lib/example.js';   // "See an example" (13 Dec 2026)
 import { affiliateConfig, consentNeeded } from '../lib/affiliate.js';
 
 /* ── Abuse / cost protection ──────────────────────────────────────────────
@@ -1233,6 +1234,40 @@ export default async function handler(req, res) {
   if (req.body.searchEmpty) {
     const back = await refundSearch(req, String((req.body.searchEmpty || {}).ticket || '').slice(0, 40));
     return res.status(200).json({ ok: true, refunded: back });
+  }
+
+  // ── "See an example" on the opening screen (13 Dec 2026) ────────────────
+  // 'get' is for anyone; 'set' and 'clear' only for the owner pass.
+  if (req.body.example === 'get') {
+    const g = await gate(req, 'check');
+    if (!g.ok) return res.status(g.status || 429).json({ error: g.error });
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(200).json({ example: await readExample() });
+  }
+  if (req.body.example === 'set' || req.body.example === 'clear') {
+    if (!(await isOwnerRequest(req))) return res.status(403).json({ error: 'Only the owner account can change the example.' });
+    if (req.body.example === 'clear') { await clearExample(); console.log('[EXAMPLE] removed'); return res.status(200).json({ ok: true }); }
+    const ex = cleanExample(req.body.data);
+    if (!ex) return res.status(400).json({ error: 'The example needs at least 2 pieces with shop links.' });
+    await saveExample(ex);
+    console.log('[EXAMPLE] saved, ' + ex.items.length + ' pieces');
+    return res.status(200).json({ ok: true, count: ex.items.length });
+  }
+
+  // ── Visitor steps (13 Dec 2026) ─────────────────────────────────────────
+  // One anonymous count: "someone reached this step today".  No AI call,
+  // nothing about the person.  The steps 'subscribed' comes from Paddle.
+  if (typeof req.body.step === 'string') {
+    const name = req.body.step;
+    if (name === 'subscribed' || !VISIT_STEPS.some(([k]) => k === name)) return res.status(400).json({ error: 'Unknown step' });
+    if (!(await stepAllowed(req))) return res.status(200).json({ ok: false });
+    const counts = { ['step_' + name]: 1 };
+    if (name === 'visit') {
+      const src = String(req.body.src || '');
+      counts['src_' + (VISIT_SOURCES.includes(src) ? src : 'other')] = 1;
+    }
+    await addStats(counts);
+    return res.status(200).json({ ok: true });
   }
 
   // ── Fit Check: read the piece's page (11 Dec 2026) ──────────────────────

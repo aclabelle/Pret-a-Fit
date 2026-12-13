@@ -17,7 +17,7 @@
    ──────────────────────────────────────────────────────────────────────── */
 
 import { Resend } from 'resend';
-import { pipeline, storeReady, dayKey, jsonResponse } from '../lib/store.js';
+import { pipeline, storeReady, dayKey, jsonResponse, VISIT_STEPS, VISIT_SOURCES } from '../lib/store.js';
 
 const SUPPORT = 'support@pret-a-fit.com';
 const DAY = 24 * 60 * 60 * 1000;
@@ -72,8 +72,30 @@ export function figures(week, prev) {
     shopsRemoved: topShops('removed'), shopsUnchecked: topShops('unchecked'), shopsImgFailed: topShops('img_failed'),
     likes: n(t, 'fb_up'), dislikes: n(t, 'fb_down'),
     watch: { checked: n(t, 'watch_checked'), blocked: n(t, 'watch_blocked'), emails: n(t, 'alerts_sent'),
-             priceDrops: n(t, 'alert_price'), backInStock: n(t, 'alert_stock') }
+             priceDrops: n(t, 'alert_price'), backInStock: n(t, 'alert_stock') },
+    // Visitor steps and where visits came from (13 Dec 2026)
+    steps: VISIT_STEPS.map(([k, label]) => ({ key: k, label, n: n(t, 'step_' + k), prev: n(p, 'step_' + k) })),
+    sources: VISIT_SOURCES.map(k => [k, n(t, 'src_' + k)]).filter(([, v]) => v).sort((a, b) => b[1] - a[1])
   };
+}
+
+const SOURCE_LABELS = { instagram: 'Instagram', tiktok: 'TikTok', whatsapp: 'WhatsApp', facebook: 'Facebook',
+  pinterest: 'Pinterest', linkedin: 'LinkedIn', youtube: 'YouTube', threads: 'Threads', google: 'Google', bing: 'Bing',
+  email: 'Email', invite: 'Invite links (?code=)', homescreen: 'Home-screen icon', direct: 'Direct or unknown', other: 'Other sites' };
+
+/* Each step as a count, with the share of the step before that matters:
+   Begin out of the opening screen, a search out of finishing the questions,
+   and so on.  Visits and the example have no share. */
+const STEP_BASE = { begin: 'hero', quiz_done: 'begin', search: 'quiz_done', fitcheck: 'quiz_done', limit: 'search', account: 'search',
+  plans: 'search', checkout: 'plans', subscribed: 'checkout', example: 'hero' };
+export function stepRows(f) {
+  const by = Object.fromEntries(f.steps.map(s => [s.key, s]));
+  return f.steps.map(s => {
+    const base = STEP_BASE[s.key] && by[STEP_BASE[s.key]];
+    const share = base && base.n ? '  (' + pct(s.n, base.n) + ')' : '';
+    const before = s.prev ? '  · week before ' + s.prev : '';
+    return [s.label, s.n + share + before];
+  });
 }
 
 function esc(s) {
@@ -85,6 +107,10 @@ export function buildReport(f, fromDate, toDate) {
   const sections = [];
   const add = (title, rows) => sections.push({ title, rows: rows.filter(Boolean) });
 
+  if (f.steps && f.steps.some(s => s.n || s.prev)) {
+    add('Visitors', stepRows(f));
+    if (f.sources.length) add('Where visits came from', f.sources.map(([k, v]) => [SOURCE_LABELS[k] || k, v]));
+  }
   add('Searches', [
     ['Searches finished', f.done + (f.prevDone ? '  (week before: ' + f.prevDone + ')' : '')],
     ...f.byKind.map(r => ['  ' + r.label, r.done + ' · ' + r.avgShown.toFixed(1) + ' pieces shown on average']),
@@ -120,7 +146,7 @@ export function buildReport(f, fromDate, toDate) {
   const subject = 'Prêt-à-Fit weekly report: ' + f.done + ' searches, ' + (f.done ? cents(f.perSearch) : '—') + ' each';
   const text = 'Prêt-à-Fit — the week of ' + range + '\n\n' +
     sections.map(s => s.title.toUpperCase() + '\n' + s.rows.map(([a, b]) => a + ': ' + b).join('\n')).join('\n\n') +
-    '\n\nCosts are the AI and web-search charges only, estimated from usage.';
+    '\n\nCosts are the AI and web-search charges only, estimated from usage.  Visitor steps are counted once per browser visit; percentages are of the step before.';
   const html =
     '<div style="background:#F5F0E8;padding:28px 14px;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#3D3530;">' +
     '<div style="max-width:600px;margin:0 auto;background:#F9F6F0;border:0.5px solid #EDE6D6;padding:28px 24px;">' +
@@ -132,7 +158,7 @@ export function buildReport(f, fromDate, toDate) {
       s.rows.map(([a, b]) => '<tr><td style="padding:5px 8px 5px 0;border-bottom:0.5px solid #EDE6D6;vertical-align:top;">' + esc(a) +
         '</td><td style="padding:5px 0;border-bottom:0.5px solid #EDE6D6;text-align:right;vertical-align:top;color:#1C1712;">' + esc(b) + '</td></tr>').join('') +
       '</table>').join('') +
-    '<p style="font-size:11px;color:#8B6F47;margin:20px 0 0;">Costs are the AI and web-search charges only, estimated from usage.</p>' +
+    '<p style="font-size:11px;color:#8B6F47;margin:20px 0 0;">Costs are the AI and web-search charges only, estimated from usage.  Visitor steps are counted once per browser visit; percentages are of the step before.  Your own visits are left out on devices where you\'ve signed in with your owner account.</p>' +
     '</div></div>';
   return { subject, text, html };
 }

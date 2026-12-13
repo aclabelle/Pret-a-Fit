@@ -184,6 +184,23 @@ html, body {
   margin-top: 0.4rem; padding-top: 0.7rem;
   font-size: 12px; color: var(--dust); letter-spacing: 0.02em;
 }
+/* "See an example" (13 Dec 2026): shown only once the owner has chosen one. */
+.hero-example-link {
+  display: block; margin: 0.45rem 0 0; padding: 0; background: none; border: none;
+  font: inherit; font-size: 12px; letter-spacing: 0.04em; color: var(--parchment);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.hero-example-link:hover { color: var(--dust); }
+.pf-modal.example-modal { max-width: 760px; text-align: left; padding: 2.2rem 1.6rem 1.6rem; }
+.example-modal .paywall-heading { text-align: left; }
+.example-who { font-size: 13px; color: var(--charcoal); line-height: 1.6; margin: 0 0 0.3rem; }
+.example-who strong { font-weight: 500; color: var(--ink); }
+.example-modal .product-grid { margin-top: 1.2rem; }
+.example-modal .product-details { display: block; }
+.example-foot { text-align: center; margin-top: 1.8rem; }
+.example-foot p { font-size: 12px; color: var(--bark); margin: 0 0 0.8rem; }
+.example-owner { margin-top: 2rem; padding: 0.9rem 1rem; border: 0.5px dashed var(--dust); font-size: 12px; color: var(--bark); text-align: center; }
+.example-owner button { margin: 0.4rem 0.3rem 0; font-size: 11px; letter-spacing: 0.03em; color: var(--bark); background: none; border: 0.5px solid var(--dust); padding: 6px 12px; cursor: pointer; }
 @media (max-width: 480px) {
   .hero-how { margin: -2rem auto 1.5rem; padding: 0.95rem 1rem 0.85rem; }
   .hero-how-steps li { font-size: 12.5px; margin-bottom: 0.5rem; }
@@ -2560,7 +2577,7 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
         <li><span class="hero-how-num">2</span><div><strong>Tell us what you need.</strong>&nbsp; An occasion, a piece you have in mind, a look you love, or just browse.&nbsp; Add a budget if you like.</div></li>
         <li><span class="hero-how-num">3</span><div><strong>Get pieces that suit you.</strong>&nbsp; Real pieces from real shops, each with why it works on you.&nbsp; Find the perfect pairing for something you already own, or Fit Check a piece before you buy it.</div></li>
       </ol>
-      <div class="hero-how-free">Free to try: 1 search and 3 Fit Checks.&nbsp; No card needed.</div>
+      <div class="hero-how-free">Free to try: 1 search and 3 Fit Checks.&nbsp; No card needed.<button class="hero-example-link" id="heroExampleLink" onclick="openExample()" style="display:none;">See an example &rarr;</button></div>
     </div>
     <button class="btn-primary" id="heroBeginBtn" onclick="startOnboarding()">Begin</button>
     <button id="heroStartAgain" onclick="forgetMeOnThisDevice()" style="display:none;margin:10px auto 0;background:none;border:none;color:var(--dust);font-size:11px;letter-spacing:0.12em;cursor:pointer;text-decoration:underline;">Not you?  Start again</button>
@@ -4263,7 +4280,7 @@ function updateDots(screenId) {
   }
 }
 
-function startOnboarding() { goTo('screen-gender'); }
+function startOnboarding() { countStep('begin'); goTo('screen-gender'); }
 
 /* ── Selection helpers ── */
 function selectSingle(el, key) {
@@ -4993,6 +5010,7 @@ function completeOnboarding() {
   profile.location = document.getElementById('locationInput').value.trim();
   if (!profile.size) { alert('Please select your size.'); return; }
   if (!profile.location) { alert('Please enter your shipping location.'); return; }
+  countStep('quiz_done');
   applyDefaultCurrency();
   // Go to auth screen; if already logged in, skip straight to app
   if (clerkInstance && clerkInstance.user) {
@@ -5110,6 +5128,7 @@ function forgetMeOnThisDevice() {
   if (again) again.style.display = 'none';
   const how = document.getElementById('heroHow');
   if (how) how.style.display = '';
+  loadExample();
   goTo('screen-hero');
 }
 
@@ -5208,6 +5227,7 @@ async function handleVerifyCode() {
   try {
     const result = await clerkSignUp.attemptEmailAddressVerification({ code });
     if (result.status === 'complete') {
+      countStep('account');
       await clerkInstance.setActive({ session: result.createdSessionId });
       await saveProfileToClerk();
       enterApp();
@@ -6105,6 +6125,118 @@ function renderProducts(items, offset=0) {
   }).join('');
 }
 
+/* ── "See an example" (13 Dec 2026) ──────────────────────────────────────
+   New visitors can open a real set of results from the opening screen.  The
+   owner chooses it: signed in with the owner pass, a box under any search's
+   results offers "Use these as the example on the opening screen".  The
+   server keeps one example (lib/example.js) and checks the owner pass
+   itself, so nobody else can change it. */
+let siteExample = null, exampleLoading = false;
+async function loadExample() {
+  if (siteExample || exampleLoading) { showExampleLink(); return; }
+  exampleLoading = true;
+  try {
+    const r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ example: 'get' }) });
+    const d = r.ok ? await r.json() : null;
+    if (d && d.example && Array.isArray(d.example.items) && d.example.items.length) siteExample = d.example;
+  } catch (e) {}
+  exampleLoading = false;
+  showExampleLink();
+}
+function showExampleLink() {
+  const a = document.getElementById('heroExampleLink');
+  if (a) a.style.display = siteExample ? 'block' : 'none';
+}
+function openExample() {
+  if (!siteExample) return;
+  countStep('example');
+  const ex = siteExample;
+  const cards = ex.items.map((item, i) => `<div class="product-card">
+      <a href="${esc(shopLink(item.url, 'example', item.name))}" data-shop-url="${esc(item.url)}" data-shop-name="${esc(item.name || '')}" data-ref="example" target="_blank" rel="${shopRel(item.url, item.name)}" style="text-decoration:none;color:inherit;">
+        <div class="product-image-wrap">${makeImgHtml(item, 'ex' + i)}</div>
+        <div class="product-retailer">${esc(item.retailer)}</div>
+        <div class="product-name">${esc(item.name)}</div>
+        <div class="product-price">${esc(item.price)}</div>
+        ${item.colour ? `<div class="product-colour">Colour: ${esc(item.colour)}</div>` : ''}
+      </a>
+      ${item.whyItWorks ? `<div class="product-details"><div class="product-detail-row"><span class="product-detail-label">Why it works</span>${esc(item.whyItWorks)}</div></div>` : ''}
+    </div>`).join('');
+  document.getElementById('exampleBody').innerHTML = `
+    <div class="paywall-eyebrow" style="text-align:left;">An example</div>
+    <h2 class="paywall-heading" id="exampleHeading">Picked for one person</h2>
+    ${ex.who ? `<p class="example-who"><strong>Who they're for:</strong> ${esc(ex.who)}</p>` : ''}
+    ${ex.asked ? `<p class="example-who"><strong>What they asked for:</strong> ${esc(ex.asked)}</p>` : ''}
+    <p class="example-who" style="color:var(--bark);">Below is what they saw, written to them.</p>
+    ${commissionNoteHtml()}
+    <div class="product-grid">${cards}</div>
+    <div class="example-foot">
+      <p>Chosen live for each person, so yours will be different.&nbsp; Shops change their stock, so some of these pieces may have sold out.</p>
+      <button class="btn-primary" style="background:var(--ink);color:var(--parchment);" onclick="closeExample(); startOnboarding();">Start mine</button>
+    </div>`;
+  document.getElementById('exampleModal').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+function closeExample() {
+  document.getElementById('exampleModal').classList.remove('open');
+  document.body.style.overflow = '';
+}
+// Under results, for the owner only.
+function exampleOwnerHtml() {
+  if (!isStaff() || allItems.length < 2) return '';
+  return `<div class="example-owner" id="exampleOwner">Only you see this (owner account).<br>
+      <button onclick="setExampleFromResults(this)">Use these as the example on the opening screen</button>
+      <button onclick="clearSiteExample(this)">Remove the example</button></div>`;
+}
+function exampleWho() {
+  const parts = [];
+  if (profile.body) parts.push(firstUpper(profile.body) + ' shape');
+  if (profile.colourSeason) parts.push(profile.colourSeason + ' colouring');
+  else if (profile.colourTone) parts.push(firstUpper(profile.colourTone) + ' undertone');
+  if (profile.height) parts.push(String(profile.height) + ' tall');
+  if (profile.vibes && profile.vibes.length) parts.push(profile.vibes.slice(0, 2).join(' and ').toLowerCase() + ' style');
+  return parts.join(' · ');
+}
+async function setExampleFromResults(btn) {
+  const kind = searchKindOf(session.occasionParent);
+  const d = describeSavedSearch({ params: {
+    kind, occasionParent: session.occasionParent,
+    occasionChild: session.occasionParent === 'browse' ? '' : session.occasionChild,
+    climate: session.climate, currency: document.getElementById('currency').value,
+    priceMin: document.getElementById('priceMin').value, priceMax: document.getElementById('priceMax').value,
+    exclusions: [], specificItem: kind === 'item' ? session.specificItem : '',
+    lookDescription: kind === 'look' ? session.shopLookDescription : '', pairingCategory: kind === 'pairing' ? session.pairingCategory || '' : ''
+  } });
+  const data = {
+    who: exampleWho(),
+    asked: d.title + (d.detail ? ' · ' + d.detail : ''),
+    items: allItems.slice(0, 6).map(i => ({ name: i.name, retailer: i.retailer, price: i.price, colour: i.colour,
+      url: i.url, imageUrl: i.imageUrl, whyItWorks: i.whyItWorks }))
+  };
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    const r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ example: 'set', data }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'not saved');
+    siteExample = null;
+    if (btn) btn.textContent = 'Saved ✓  The opening screen now shows these ' + (j.count || '') + ' pieces';
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Use these as the example on the opening screen'; }
+    showToast('Couldn\u2019t save the example: ' + (e.message || 'please try again'), 5000);
+  }
+}
+async function clearSiteExample(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ example: 'clear' }) });
+    if (!r.ok) throw new Error();
+    siteExample = null; showExampleLink();
+    if (btn) btn.textContent = 'Removed ✓';
+  } catch (e) {
+    if (btn) btn.disabled = false;
+    showToast('Couldn\u2019t remove the example.  Please try again.', 5000);
+  }
+}
+
 /* ── Build prompt ── */
 /* ── Shop a Look ── */
 function handleShopLookPhoto(input) {
@@ -6461,9 +6593,11 @@ async function runFitCheck() {
 
   // Free, but capped — after the cap, the same pop-up as "Discover more"
   if (!hasPaidAccess() && getFitCheckCount() >= FIT_CHECK_LIMIT) {
+    countStep('limit');
     openGateModal();
     return;
   }
+  countStep('fitcheck');
 
   const btn = document.getElementById('searchBtn');
   const area = document.getElementById('resultsArea');
@@ -7226,6 +7360,65 @@ function isStaff() {
     (clerkInstance.user.publicMetadata || {}).staff === true);
 }
 
+/* ── Visitor steps (13 Dec 2026) ─────────────────────────────────────────
+   Counts how far visitors get, so the weekly report shows where people stop:
+   opening screen → Begin → questions done → search → account → plans →
+   checkout.  Each step is sent at most once per page visit, as one anonymous
+   count ("someone reached this step today").  No cookies, nothing stored on
+   the visitor's device, nothing about the person.  Visits on the owner's
+   devices (signed in with the owner pass, now or before) are left out. */
+const visitSteps = { sent: new Set(), queue: [], ready: false };
+function visitSource() {
+  const q = new URLSearchParams(location.search);
+  const known = ['instagram', 'tiktok', 'whatsapp', 'facebook', 'pinterest', 'linkedin', 'youtube', 'threads', 'google', 'bing', 'email'];
+  const utm = (q.get('utm_source') || '').toLowerCase();
+  if (utm) {
+    const k = known.find(x => utm.includes(x)) || ({ ig: 'instagram', fb: 'facebook', tt: 'tiktok', wa: 'whatsapp', yt: 'youtube' })[utm];
+    if (k) return k;
+    if (/mail|newsletter/.test(utm)) return 'email';
+  }
+  if (q.get('code') || q.get('gift')) return 'invite';
+  try { if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return 'homescreen'; } catch (e) {}
+  let host = '';
+  try { host = new URL(document.referrer).hostname.toLowerCase(); } catch (e) {}
+  if (!host || host === location.hostname) return 'direct';
+  const map = [[/instagram/, 'instagram'], [/tiktok/, 'tiktok'], [/whatsapp|(^|\.)wa\.me$/, 'whatsapp'],
+    [/facebook|(^|\.)fb\.(com|me)$|messenger/, 'facebook'], [/pinterest|(^|\.)pin\.it$/, 'pinterest'],
+    [/linkedin|lnkd\.in/, 'linkedin'], [/youtube|youtu\.be/, 'youtube'], [/threads\.(net|com)$/, 'threads'],
+    [/(^|\.)google\./, 'google'], [/(^|\.)bing\.com$/, 'bing'], [/(^|\.)mail\.|outlook\.|proton\.me$/, 'email']];
+  for (const [re, k] of map) if (re.test(host)) return k;
+  return 'other';
+}
+function ownerDevice() {
+  const staff = isStaff();
+  try {
+    if (staff) localStorage.setItem('pafOwnerDevice', '1');
+    return staff || localStorage.getItem('pafOwnerDevice') === '1';
+  } catch (e) { return staff; }
+}
+function sendStep(name) {
+  if (ownerDevice()) return;
+  try {
+    fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+      body: JSON.stringify(name === 'visit' ? { step: name, src: visitSource() } : { step: name }) }).catch(() => {});
+  } catch (e) {}
+}
+function countStep(name) {
+  if (visitSteps.sent.has(name)) return;
+  visitSteps.sent.add(name);
+  if (visitSteps.ready) sendStep(name); else visitSteps.queue.push(name);
+}
+// Sent once the sign-in check has finished, so the owner's visits can be
+// left out.  Also counts "saw the opening screen" for new visitors.
+function stepsReady() {
+  if (visitSteps.ready) return;
+  const hero = document.getElementById('screen-hero');
+  const how = document.getElementById('heroHow');
+  if (hero && hero.classList.contains('active') && how && how.style.display !== 'none') { countStep('hero'); loadExample(); }
+  visitSteps.ready = true;
+  visitSteps.queue.splice(0).forEach(sendStep);
+}
+
 function hasPaidAccess() {
   return isSubscriber() || isStaff() || !!activeGift('access');
 }
@@ -7598,6 +7791,7 @@ let planChoice = '';
 let planModalMode = 'new';   // 'new' | 'upgrade'
 
 function openPlanModal(mode) {
+  countStep('plans');
   planModalMode = (mode === 'upgrade' || mode === 'downgrade') ? mode : 'new';
   planChoice = planModalMode === 'upgrade' ? 'premium' : (planModalMode === 'downgrade' ? 'standard' : '');
 
@@ -7743,6 +7937,7 @@ async function ensurePaddle() {
 }
 
 async function startCheckout(plan) {
+  countStep('checkout');
   const btn = document.getElementById('planContinueBtn');
   const err = document.getElementById('planError');
   btn.disabled = true;
@@ -8882,9 +9077,10 @@ async function findOutfits(refine) {
   if (allowance.left <= 0) {
     const limitArea = document.getElementById('resultsArea');
     if (allowance.kind === 'subscriber') showAllowanceUsed(limitArea, allowance);
-    else showPaywall(limitArea);
+    else { countStep('limit'); showPaywall(limitArea); }
     return;
   }
+  countStep('search');
 
   // "Only search one shop", if filled in. A new search from the form also
   // forgets any "Shop more" results it replaces.
@@ -9020,7 +9216,8 @@ async function findOutfits(refine) {
       ${plansNoteHtml()}
       <div id="loadMoreWrap" style="text-align:center;margin-top:2.5rem;">
         <button class="btn-load-more" onclick="loadMore()">Discover more</button>
-      </div>`;
+      </div>
+      ${exampleOwnerHtml()}`;
     revealDisclosure(area);
   } catch(err) {
     // The technical reason goes to the browser console (and Vercel's logs),
@@ -9110,6 +9307,8 @@ document.addEventListener('keydown', function(e) {
   if (e.key === 'Escape') {
     const modal = document.getElementById('gateModal');
     if (modal && modal.classList.contains('open')) closeGateModal();
+    const exModal = document.getElementById('exampleModal');
+    if (exModal && exModal.classList.contains('open')) closeExample();
     const planModal = document.getElementById('planModal');
     if (planModal && planModal.classList.contains('open')) closePlanModal();
   }
@@ -11905,11 +12104,17 @@ async function init() {
     setTimeout(() => document.getElementById('screen-hero').classList.add('visible'), 50);
   }
 
+  // Visitor steps: this visit, sent once the sign-in check is done (or after
+  // a few seconds if it's slow).
+  countStep('visit');
+  setTimeout(stepsReady, 6000);
+
   // Initialise Clerk in the background
   const clerk = await initClerk();
   if (!clerk) {
     if (signingInNote) { signingInNote.remove(); document.getElementById('screen-hero').classList.add('visible'); }
     restoreGuestProfile();
+    stepsReady();
     return;
   }
 
@@ -11948,6 +12153,8 @@ async function init() {
     const returnTo = (trip && trip.returnTo) || 'screen-app';
     const midQuiz = ONBOARDING_SCREENS.includes(returnTo) || returnTo === 'screen-auth';
     const hasSaved = await loadProfileFromClerk();
+    // A new account made with Google (made in the last 15 minutes).
+    try { if (Date.now() - new Date(clerk.user.createdAt).getTime() < 15 * 60 * 1000) countStep('account'); } catch (e) {}
     if (trip && trip.profile && (midQuiz || !hasSaved)) {
       Object.assign(profile, trip.profile);
       await saveProfileToClerk();
@@ -11984,6 +12191,7 @@ async function init() {
   } else if (!backFromGoogle) {
     restoreGuestProfile();
   }
+  stepsReady();
 
   // Handle Google OAuth redirect back to the page
   if (!backFromGoogle && (clerk.client?.signIn?.status === 'complete' || clerk.client?.signUp?.status === 'complete')) {
@@ -12414,6 +12622,14 @@ async function joinWaitlist() {
 <!-- Shown when a free user taps "Discover more". While DISCOVER_MORE_GATE is
      'waitlist' this collects an email; in 'signup' mode (the setting since
      Paddle was connected) it sends people to the plan picker instead. -->
+<!-- "See an example" (13 Dec 2026): filled in by openExample(). -->
+<div class="pf-modal-overlay" id="exampleModal" onclick="if(event.target===this)closeExample()">
+  <div class="pf-modal example-modal" role="dialog" aria-modal="true" aria-labelledby="exampleHeading">
+    <button class="pf-modal-close" onclick="closeExample()" aria-label="Close">&times;</button>
+    <div id="exampleBody"></div>
+  </div>
+</div>
+
 <div class="pf-modal-overlay" id="gateModal" onclick="if(event.target===this)closeGateModal()">
   <div class="pf-modal" role="dialog" aria-modal="true" aria-labelledby="gateHeading">
     <button class="pf-modal-close" onclick="closeGateModal()" aria-label="Close">&times;</button>
