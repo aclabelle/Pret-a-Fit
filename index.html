@@ -6130,7 +6130,11 @@ function renderProducts(items, offset=0) {
    owner chooses it: signed in with the owner pass, a box under any search's
    results offers "Use these as the example on the opening screen".  The
    server keeps one example (lib/example.js) and checks the owner pass
-   itself, so nobody else can change it. */
+   itself, so nobody else can change it.
+   Changed 13 Dec 2026 (owner's call): the example's pieces aren't links.
+   They were chosen for someone else's shape and colouring, and the point is
+   to show what a personal edit looks like, not to shop someone else's.  With
+   no shop links there, no commission note is needed either. */
 let siteExample = null, exampleLoading = false;
 async function loadExample() {
   if (siteExample || exampleLoading) { showExampleLink(); return; }
@@ -6152,13 +6156,13 @@ function openExample() {
   countStep('example');
   const ex = siteExample;
   const cards = ex.items.map((item, i) => `<div class="product-card">
-      <a href="${esc(shopLink(item.url, 'example', item.name))}" data-shop-url="${esc(item.url)}" data-shop-name="${esc(item.name || '')}" data-ref="example" target="_blank" rel="${shopRel(item.url, item.name)}" style="text-decoration:none;color:inherit;">
+      <div class="example-piece">
         <div class="product-image-wrap">${makeImgHtml(item, 'ex' + i)}</div>
         <div class="product-retailer">${esc(item.retailer)}</div>
         <div class="product-name">${esc(item.name)}</div>
         <div class="product-price">${esc(item.price)}</div>
         ${item.colour ? `<div class="product-colour">Colour: ${esc(item.colour)}</div>` : ''}
-      </a>
+      </div>
       ${item.whyItWorks ? `<div class="product-details"><div class="product-detail-row"><span class="product-detail-label">Why it works</span>${esc(item.whyItWorks)}</div></div>` : ''}
     </div>`).join('');
   document.getElementById('exampleBody').innerHTML = `
@@ -6167,10 +6171,9 @@ function openExample() {
     ${ex.who ? `<p class="example-who"><strong>Who they're for:</strong> ${esc(ex.who)}</p>` : ''}
     ${ex.asked ? `<p class="example-who"><strong>What they asked for:</strong> ${esc(ex.asked)}</p>` : ''}
     <p class="example-who" style="color:var(--bark);">Below is what they saw, written to them.</p>
-    ${commissionNoteHtml()}
     <div class="product-grid">${cards}</div>
     <div class="example-foot">
-      <p>Chosen live for each person, so yours will be different.&nbsp; Shops change their stock, so some of these pieces may have sold out.</p>
+      <p>These were chosen for someone else.&nbsp; Yours will be picked for your shape, colouring and style.</p>
       <button class="btn-primary" style="background:var(--ink);color:var(--parchment);" onclick="closeExample(); startOnboarding();">Start mine</button>
     </div>`;
   document.getElementById('exampleModal').classList.add('open');
