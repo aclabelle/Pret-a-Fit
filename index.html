@@ -95,9 +95,19 @@ html, body {
 .social-footer .sf-label { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--dust); }
 .social-footer a { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--bark); text-decoration: none; }
 .social-footer a:hover { color: var(--ink); }
-#screen-hero .social-footer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; }
+/* Part of the page's flow, not pinned to the bottom (13 Dec 2026): with the
+   "How it works" card and the policy links, a short phone screen made the
+   pinned footer cover "Already have an account?".  The content is centred
+   with auto margins, so the footer still sits at the foot of a tall screen. */
+#screen-hero .social-footer { position: relative; z-index: 2; margin-top: 0; }
+#screen-hero .hero-content { margin-top: auto; margin-bottom: auto; }
 #screen-hero .social-footer a { color: var(--parchment); opacity: 0.6; }
 #screen-hero .social-footer a:hover { opacity: 1; color: var(--parchment); }
+/* FAQ · Pricing · Privacy · Terms on the opening screen (13 Dec 2026): a line of its own above "Follow us". */
+.social-footer .sf-links { flex-basis: 100%; display: flex; justify-content: center; flex-wrap: wrap; gap: 0.6rem 1.4rem; }
+.sf-link { background: none; border: none; padding: 0; font-family: inherit; font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--bark); text-decoration: none; cursor: pointer; }
+#screen-hero .sf-link { color: var(--parchment); opacity: 0.6; }
+#screen-hero .sf-link:hover { opacity: 1; }
 
 /* ── Hero ── */
 #screen-hero, #screen-comingsoon {
@@ -4153,9 +4163,19 @@ function addSocialFooters() {
     SOCIAL_LINKS.map(l => '<a href="' + l.url + '" target="_blank" rel="noopener">' + l.label + '</a>').join('') +
     // Shown only for UK/EU visitors once affiliate links are on (9 Dec 2026).
     '<button class="sf-cookie" style="display:none" onclick="maybeShowConsentBanner(true)">Cookie settings</button></div>';
+  // The opening screen also links the FAQ and the policy pages (13 Dec
+  // 2026), so a first-time visitor can check who we are before starting.
+  const heroLinks = '<div class="sf-links">' +
+    '<button type="button" class="sf-link" onclick="openFaq(\'screen-hero\')">FAQ</button>' +
+    '<a class="sf-link" href="pricing.html">Pricing</a>' +
+    '<a class="sf-link" href="privacy.html">Privacy</a>' +
+    '<a class="sf-link" href="terms.html">Terms</a></div>';
   SOCIAL_FOOTER_SCREENS.forEach(id => {
     const el = document.getElementById(id);
-    if (el && !el.querySelector(':scope > .social-footer')) el.insertAdjacentHTML('beforeend', html);
+    if (el && !el.querySelector(':scope > .social-footer')) {
+      el.insertAdjacentHTML('beforeend', id === 'screen-hero'
+        ? html.replace('<div class="social-footer">', '<div class="social-footer">' + heroLinks) : html);
+    }
   });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addSocialFooters); else addSocialFooters();
