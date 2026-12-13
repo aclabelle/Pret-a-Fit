@@ -145,6 +145,40 @@ html, body {
   font-weight: 400;
 }
 
+/* "How it works" on the opening screen (13 Dec 2026) */
+.hero-how {
+  max-width: 420px;
+  margin: -1.5rem auto 2rem;
+  padding: 1.1rem 1.3rem 1rem;
+  border: 0.5px solid rgba(196, 168, 130, 0.35);
+  background: rgba(28, 23, 18, 0.55);
+  text-align: left;
+}
+.hero-how-eyebrow {
+  font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase;
+  color: var(--dust); margin-bottom: 0.75rem;
+}
+.hero-how-steps { list-style: none; margin: 0; padding: 0; }
+.hero-how-steps li {
+  display: flex; gap: 0.8rem; align-items: baseline;
+  font-size: 13px; line-height: 1.55; color: rgba(245, 240, 232, 0.78);
+  margin-bottom: 0.6rem;
+}
+.hero-how-steps strong { color: var(--parchment); font-weight: 500; }
+.hero-how-num {
+  font-family: Georgia, 'Times New Roman', serif; font-style: italic;
+  color: var(--dust); font-size: 15px; min-width: 0.8rem;
+}
+.hero-how-free {
+  border-top: 0.5px solid rgba(196, 168, 130, 0.25);
+  margin-top: 0.4rem; padding-top: 0.7rem;
+  font-size: 12px; color: var(--dust); letter-spacing: 0.02em;
+}
+@media (max-width: 480px) {
+  .hero-how { margin: -2rem auto 1.5rem; padding: 0.95rem 1rem 0.85rem; }
+  .hero-how-steps li { font-size: 12.5px; margin-bottom: 0.5rem; }
+}
+
 .btn-primary {
   display: inline-block;
   padding: 14px 48px;
@@ -2504,6 +2538,20 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   <div class="hero-content">
     <div class="hero-logo">prêt-à-<em>fit</em></div>
     <div class="hero-tagline">Style that fits. In every sense.</div>
+    <!-- How it works (13 Dec 2026): new visitors saw only a logo and "Begin",
+         with no idea what came next or what was free.  Hidden for anyone
+         returning (signed in, or a guest remembered on this device). -->
+    <div class="hero-how" id="heroHow">
+      <div class="hero-how-eyebrow">How it works</div>
+      <ol class="hero-how-steps">
+        <!-- Two spaces after each full stop (house style).  Browsers squeeze
+             two typed spaces into one, so each pair is "&nbsp; ". -->
+        <li><span class="hero-how-num">1</span><div><strong>Tell us about you.</strong>&nbsp; Your shape, colouring, size and style, in a few quick questions.</div></li>
+        <li><span class="hero-how-num">2</span><div><strong>Tell us what you need.</strong>&nbsp; An occasion, a piece you have in mind, a look you love, or just browse.&nbsp; Add a budget if you like.</div></li>
+        <li><span class="hero-how-num">3</span><div><strong>Get pieces that suit you.</strong>&nbsp; Real pieces from real shops, each with why it works on you.&nbsp; Find the perfect pairing for something you already own, or Fit Check a piece before you buy it.</div></li>
+      </ol>
+      <div class="hero-how-free">Free to try: 1 search and 3 Fit Checks.&nbsp; No card needed.</div>
+    </div>
     <button class="btn-primary" id="heroBeginBtn" onclick="startOnboarding()">Begin</button>
     <button id="heroStartAgain" onclick="forgetMeOnThisDevice()" style="display:none;margin:10px auto 0;background:none;border:none;color:var(--dust);font-size:11px;letter-spacing:0.12em;cursor:pointer;text-decoration:underline;">Not you?  Start again</button>
     <div style="margin-top:1.5rem;">
@@ -5027,6 +5075,8 @@ function restoreGuestProfile() {
   }
   const again = document.getElementById('heroStartAgain');
   if (again) again.style.display = 'block';
+  const how = document.getElementById('heroHow');
+  if (how) how.style.display = 'none';
   return true;
 }
 
@@ -5038,6 +5088,8 @@ function forgetMeOnThisDevice() {
   if (heroBtn) { heroBtn.textContent = 'Begin'; heroBtn.onclick = startOnboarding; }
   const again = document.getElementById('heroStartAgain');
   if (again) again.style.display = 'none';
+  const how = document.getElementById('heroHow');
+  if (how) how.style.display = '';
   goTo('screen-hero');
 }
 
@@ -11893,6 +11945,8 @@ async function init() {
     // Update the hero CTA
     const heroBtn = document.getElementById('heroBeginBtn');
     const heroSignIn = document.getElementById('heroSignInLink');
+    const heroHow = document.getElementById('heroHow');
+    if (heroHow) heroHow.style.display = 'none';   // they know how it works
     if (heroBtn) {
       // Email sign-ups have no first name, and the old fallback of 'back'
       // produced "Welcome back, back — continue". Leave the name out instead.
