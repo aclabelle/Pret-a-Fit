@@ -325,6 +325,9 @@ html, body {
 }
 
 .chip-date { opacity: 0.6; font-size: 0.92em; }
+.wedding-code { margin-top: 12px; }
+.wedding-code-q { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--bark); margin-bottom: 6px; }
+.wedding-code-q span { text-transform: none; letter-spacing: 0; color: var(--dust); }
 .chip {
   padding: 8px 18px;
   border: 0.5px solid var(--dust);
@@ -4574,14 +4577,21 @@ const HOLIDAY_DATES = {
 const HOLIDAYS = [
   { id: 'hanukkah', label: 'Hanukkah', dated: 'hanukkah',
     guide: 'family dinners, candle-lighting and parties over eight nights — polished but relaxed: soft knits, smart separates, something dressier for a party; blue, white, silver and gold make natural accents' },
-  { id: 'christmas', label: 'Christmas', fixed: [12, 25],
-    guide: 'Christmas lunch or dinner and the parties through December — festive but comfortable enough to sit and eat in: rich jewel tones, velvet, satin, a touch of sparkle' },
-  { id: 'nye', label: "New Year's Eve", fixed: [12, 31],
-    guide: 'a party or night out, the most glamorous evening of the year — sequins, metallics, satin, a great dress or a sharp suit, shoes they can stand in all night' },
+  // Christmas and New Year's Eve come in two versions (14 Dec 2026, from a
+  // tester): people dress very differently for a party than for a day at
+  // home.  Each version is its own choice, "Christmas · dressy" and so on.
+  { id: 'christmas', label: 'Christmas', fixed: [12, 25], variants: [
+    { label: 'dressy', guide: 'a Christmas party, a work do or a dressy Christmas lunch or dinner — festive and polished: rich jewel tones, velvet, satin, a touch of sparkle or metallic, a great dress, a sharp suit or smart separates; still comfortable enough to sit and eat in' },
+    { label: 'casual', guide: 'Christmas Day at home or with family, or a relaxed get-together — cosy, comfortable and still a little festive: soft knits, a nice jumper or cardigan, relaxed trousers or good jeans, a touch of red, green or sparkle; comfortable at the waist for a long meal' }] },
+  { id: 'nye', label: "New Year's Eve", fixed: [12, 31], variants: [
+    { label: 'dressy', guide: 'a party or night out, the most glamorous evening of the year — sequins, metallics, satin, a great dress or a sharp suit, shoes they can stand in all night' },
+    { label: 'casual', guide: 'a relaxed New Year\'s Eve — dinner with friends, a house party or a night in: elevated casual with a touch of shine (a metallic or satin top, a sparkly accessory) alongside comfortable pieces' }] },
   { id: 'lny', label: 'Lunar New Year', dated: 'lunarNewYear',
     guide: 'the reunion dinner and visits to family — new clothes are customary; red and gold are traditional and lucky, and all-black or all-white outfits are best avoided as they are linked with mourning; polished and modest enough for visiting elders' },
-  { id: 'valentines', label: "Valentine's Day", fixed: [2, 14],
-    guide: 'a date or a dinner out — romantic and flattering, something they feel confident in; red and pink are classic but not required' },
+  // Two versions since 14 Dec 2026, like Christmas.
+  { id: 'valentines', label: "Valentine's Day", fixed: [2, 14], variants: [
+    { label: 'dinner out', guide: 'a date or a dinner out — romantic and flattering, something they feel confident in; red and pink are classic but not required' },
+    { label: 'night in', guide: 'a cosy night in for two — relaxed but still a little special: soft, touchable fabrics (cashmere, satin, fine knits), flattering loungewear or easy separates that feel pulled-together; red and pink are classic but not required' }] },
   { id: 'eidFitr', label: 'Eid al-Fitr', dated: 'eidFitr', around: true,
     guide: 'Eid prayers, family visits and celebration meals — new clothes are customary; modest: long sleeves, longer hemlines, looser fits, pieces that work with a headscarf; rich colours and embellishment suit the occasion' },
   { id: 'eidAdha', label: 'Eid al-Adha', dated: 'eidAdha', around: true,
@@ -4655,7 +4665,14 @@ function upcomingHolidays(now) {
       if (!list.some(x => x.label === h.label)) list.push(Object.assign({ start, end }, h));
     });
   });
-  return list.sort((a, b) => a.start - b.start).slice(0, 6);
+  // At most six holidays; a holiday with two versions (dressy, casual)
+  // becomes two choices but still counts once.  base = the holiday's name.
+  const out = [];
+  list.sort((a, b) => a.start - b.start).slice(0, 6).forEach(h => {
+    if (!h.variants) { out.push(Object.assign({ base: h.label }, h)); return; }
+    h.variants.forEach(v => out.push(Object.assign({}, h, { base: h.label, label: h.label + ' · ' + v.label, guide: v.guide })));
+  });
+  return out;
 }
 function holidayWhen(h, long) {
   const opts = long ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' } : { day: 'numeric', month: 'short' };
@@ -4670,7 +4687,7 @@ function seasonalNote() {
   if (session.occasionParent !== 'seasonal' || !session.occasionChild) return '';
   const h = upcomingHolidays().find(x => x.label === session.occasionChild);
   if (!h) return '';
-  return 'Occasion: ' + h.label + ' (' + holidayWhen(h, true) + '). What people usually dress for: ' + h.guide +
+  return 'Occasion: ' + h.label.replace(' · ', ', ') + ' (' + holidayWhen(h, true) + '). What people usually dress for: ' + h.guide +
     '.  Adapt this to their gender, style and profile, and to the season and weather where they live on that date (for example, December is summer in Australia, and Singapore is hot all year).';
 }
 
@@ -4679,7 +4696,8 @@ function buildOccasions() {
   // 'specific' and 'shoplook' are now handled at tier-0 level
   const coming = upcomingHolidays();
   const seasonal = occasions.find(o => o.id === 'seasonal');
-  seasonal.hint = coming.length ? coming.slice(0, 2).map(h => h.label).join(', ') + (coming.length > 2 ? ' & more' : '') : '';
+  const names = [...new Set(coming.map(h => h.base))];
+  seasonal.hint = names.length ? names.slice(0, 2).join(', ') + (names.length > 2 ? ' & more' : '') : '';
   // "Just browsing" has its own tile since 11 Dec 2026, so it isn't listed here twice.
   const occasionOnlyList = occasions.filter(o => o.id !== 'specific' && o.id !== 'shoplook' && o.id !== 'browse' && (o.id !== 'seasonal' || coming.length));
   document.getElementById('occasionParents').innerHTML = occasionOnlyList.map(o =>
@@ -4919,9 +4937,45 @@ function selectOccasionParent(id) {
 }
 
 function selectOccasionChild(el) {
-  document.querySelectorAll('#occasionChildren .chip').forEach(c => c.classList.remove('selected'));
+  document.querySelectorAll('#occasionChildren .occasion-children .chip').forEach(c => c.classList.remove('selected'));
   el.classList.add('selected');
   session.occasionChild = el.dataset.value;
+  const old = document.getElementById('weddingCodeWrap');
+  if (old) old.remove();
+  if (el.dataset.value === WEDDING_GUEST) {
+    el.closest('#occasionChildren').insertAdjacentHTML('beforeend', `<div id="weddingCodeWrap" class="wedding-code">
+      <div class="wedding-code-q">Dress code on the invitation <span>(optional)</span></div>
+      <div id="weddingCodeRow" class="occasion-children open">${WEDDING_CODES.map(c =>
+        `<button class="chip" data-code="${esc(c.label)}" onclick="selectWeddingCode(this)">${esc(c.label)}</button>`).join('')}</div>
+    </div>`);
+  }
+}
+
+/* ── Wedding guest: dress code (14 Dec 2026) ──────────────────────────────
+   Choosing "Wedding guest" offers the invitation's dress code as an optional
+   second step.  The choice is saved as "Wedding guest · Cocktail" and so
+   on, and adds a short note to the search (weddingNote()).  "Not sure"
+   goes back to plain "Wedding guest". */
+const WEDDING_GUEST = 'Wedding guest';
+const WEDDING_CODES = [
+  { label: 'Black tie', guide: 'floor-length gowns or very elegant evening dresses, luxurious fabrics; men in a tuxedo' },
+  { label: 'Formal', guide: 'long dresses or dressy midi or cocktail dresses, elegant jumpsuits; men in a dark suit and tie' },
+  { label: 'Cocktail', guide: 'knee to midi-length dresses, dressy separates or a smart jumpsuit; men in a suit, tie optional' },
+  { label: 'Smart casual', guide: 'polished day dresses, smart separates or a jumpsuit; men in chinos or tailored trousers with a blazer, no tie needed' },
+  { label: 'Beach', guide: 'light, breathable fabrics (linen, cotton, chiffon), flowing midi or maxi dresses; flat sandals, block heels or wedges that work on sand; men in a linen suit or light trousers with a shirt' },
+  { label: 'Not sure' }
+];
+function selectWeddingCode(el) {
+  document.querySelectorAll('#weddingCodeRow .chip').forEach(c => c.classList.remove('selected'));
+  el.classList.add('selected');
+  session.occasionChild = el.dataset.code === 'Not sure' ? WEDDING_GUEST : WEDDING_GUEST + ' · ' + el.dataset.code;
+}
+function weddingNote() {
+  const v = session.occasionChild || '';
+  if (session.occasionParent !== 'social' || (v !== WEDDING_GUEST && !v.startsWith(WEDDING_GUEST + ' · '))) return '';
+  const code = WEDDING_CODES.find(c => c.guide && v === WEDDING_GUEST + ' · ' + c.label);
+  return (code ? 'Wedding dress code: ' + code.label + ' — ' + code.guide + '.  ' : '') +
+    'As a wedding guest, avoid white, ivory and cream, and anything that could upstage the couple.';
 }
 
 function selectClimate(el) {
@@ -6168,7 +6222,7 @@ function openExample() {
   document.getElementById('exampleBody').innerHTML = `
     <div class="paywall-eyebrow" style="text-align:left;">An example</div>
     <h2 class="paywall-heading" id="exampleHeading">Picked for one person</h2>
-    ${ex.who ? `<p class="example-who"><strong>Who they're for:</strong> ${esc(ex.who)}</p>` : ''}
+    ${ex.who ? `<p class="example-who"><strong>Who they're for:</strong> ${esc(exampleWhoText(ex.who))}</p>` : ''}
     ${ex.asked ? `<p class="example-who"><strong>What they asked for:</strong> ${esc(ex.asked)}</p>` : ''}
     <p class="example-who" style="color:var(--bark);">Below is what they saw, written to them.</p>
     <div class="product-grid">${cards}</div>
@@ -6190,14 +6244,19 @@ function exampleOwnerHtml() {
       <button onclick="setExampleFromResults(this)">Use these as the example on the opening screen</button>
       <button onclick="clearSiteExample(this)">Remove the example</button></div>`;
 }
+// Height as words for the example (14 Dec 2026: it said "shorter tall").
+const EXAMPLE_HEIGHT = { shorter: 'on the shorter side', average: 'average height', taller: 'on the taller side' };
+function exampleWhoText(who) {
+  return String(who || '').replace(/\b(shorter|average|taller) tall\b/, (m, b) => EXAMPLE_HEIGHT[b]);
+}
 function exampleWho() {
   const parts = [];
   if (profile.body) parts.push(firstUpper(profile.body) + ' shape');
   if (profile.colourSeason) parts.push(profile.colourSeason + ' colouring');
   else if (profile.colourTone) parts.push(firstUpper(profile.colourTone) + ' undertone');
-  if (profile.height) parts.push(String(profile.height) + ' tall');
+  if (profile.height) parts.push(EXAMPLE_HEIGHT[profile.height] || '');
   if (profile.vibes && profile.vibes.length) parts.push(profile.vibes.slice(0, 2).join(' and ').toLowerCase() + ' style');
-  return parts.join(' · ');
+  return parts.filter(Boolean).join(' · ');
 }
 async function setExampleFromResults(btn) {
   const kind = searchKindOf(session.occasionParent);
@@ -7056,7 +7115,7 @@ function buildPrompt(count, exclude=[]) {
   const localNote = session.localOnly ? 'Local retailers only.' : '';
   const excludeItems = exclude.length ? `Do NOT repeat these items already shown: ${exclude.join(', ')}.` : '';
   const feedbackNote = buildFeedbackNote();
-  const notes = joinNotes(seasonalNote(), vibeNote, museNote, retailerNote, colourNote, climateNote, exclNote, localNote, feedbackNote, excludeItems);
+  const notes = joinNotes(seasonalNote(), weddingNote(), vibeNote, museNote, retailerNote, colourNote, climateNote, exclNote, localNote, feedbackNote, excludeItems);
 
   // Specific item search mode
   if (session.occasionParent === 'specific' && session.specificItem) {
@@ -11196,8 +11255,16 @@ function rerunSearch(idx) {
     if (kind === 'occasion' && p.occasionParent && document.querySelector('#occasionParents .occasion-sub[data-id="' + p.occasionParent + '"]')) {
       selectOccasionParent(p.occasionParent);
       if (p.occasionChild) {
-        const childBtn = [...document.querySelectorAll('#occasionChildren .chip')].find(b => b.dataset.value === p.occasionChild);
+        const chips = [...document.querySelectorAll('#occasionChildren .chip')];
+        // Saved before 14 Dec 2026, when Christmas and New Year's Eve split
+        // into dressy and casual: the old plain name re-runs as dressy.
+        let childBtn = chips.find(b => b.dataset.value === p.occasionChild) || chips.find(b => (b.dataset.value || '').startsWith(p.occasionChild + ' · '));
+        // Wedding guest with a dress code ("Wedding guest · Cocktail"): the
+        // Wedding guest chip, then the dress code.
+        const code = !childBtn && p.occasionChild.startsWith(WEDDING_GUEST + ' · ') ? p.occasionChild.slice(WEDDING_GUEST.length + 3) : '';
+        if (code) childBtn = chips.find(b => b.dataset.value === WEDDING_GUEST);
         if (childBtn) selectOccasionChild(childBtn);
+        if (code) { const c = [...document.querySelectorAll('#weddingCodeRow .chip')].find(b => b.dataset.code === code); if (c) selectWeddingCode(c); }
       }
     }
     if (kind === 'item' && p.specificItem) {
