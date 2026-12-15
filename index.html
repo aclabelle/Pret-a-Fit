@@ -963,6 +963,13 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
 /* Small phones, once "Plans" joined the menu (29 Nov 2026): a little less
    spacing so the logo keeps clear of the first link. */
 @media (max-width: 540px) { .app-topbar { gap: 14px; } }
+/* Phones (15 Dec 2026, with Guides): the About and Contact pages' menus
+   were already a little wider than a phone, so they wrap onto a second line
+   rather than run off the edge.  The main menu still fits on one. */
+@media (max-width: 540px) {
+  .app-nav { flex-wrap: wrap; justify-content: flex-end; row-gap: 0.45rem; }
+  #faqExtraNav { display: contents; }   /* its links wrap like the others */
+}
 @media (max-width: 420px) {
   .app-topbar { padding-left: 1.1rem; padding-right: 1.1rem; }
   .app-nav { gap: 0.75rem; }
@@ -2499,6 +2506,7 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
     <div style="margin-top:2.25rem;padding-top:1.25rem;border-top:0.5px solid rgba(245,240,232,0.15);display:flex;flex-wrap:wrap;gap:1.1rem;justify-content:center;">
       <a href="https://www.instagram.com/pret_a_fit_co/" target="_blank" rel="noopener" style="font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:var(--parchment);opacity:0.55;text-decoration:none;">Instagram</a>
       <a href="https://www.tiktok.com/@pret_a_fit" target="_blank" rel="noopener" style="font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:var(--parchment);opacity:0.55;text-decoration:none;">TikTok</a>
+      <a href="/guides/" style="font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:var(--parchment);opacity:0.55;text-decoration:none;">Guides</a>
       <a href="pricing.html" style="font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:var(--parchment);opacity:0.55;text-decoration:none;">Pricing</a>
       <a href="terms.html" style="font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:var(--parchment);opacity:0.55;text-decoration:none;">Terms</a>
       <a href="privacy.html" style="font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:var(--parchment);opacity:0.55;text-decoration:none;">Privacy</a>
@@ -4187,6 +4195,8 @@ function addSocialFooters() {
   // 2026), so a first-time visitor can check who we are before starting.
   const heroLinks = '<div class="sf-links">' +
     '<button type="button" class="sf-link" onclick="openFaq(\'screen-hero\')">FAQ</button>' +
+    // Style guides (15 Dec 2026): standalone pages in the guides folder.
+    '<a class="sf-link" href="/guides/">Guides</a>' +
     '<a class="sf-link" href="pricing.html">Pricing</a>' +
     '<a class="sf-link" href="privacy.html">Privacy</a>' +
     '<a class="sf-link" href="terms.html">Terms</a></div>';
@@ -12643,6 +12653,7 @@ async function joinWaitlist() {
       <button class="app-nav-link" onclick="goTo('screen-app')">← Back</button>
       <button class="app-nav-link" onclick="openFaq('screen-app')">FAQ</button>
       <button class="app-nav-link" onclick="goTo('screen-contact')">Contact</button>
+      <a class="app-nav-link" href="/guides/">Guides</a>
       <a class="app-nav-link" href="pricing.html">Pricing</a>
       <a class="app-nav-link" href="privacy.html">Privacy</a>
       <a class="app-nav-link" href="terms.html">Terms</a>
@@ -12690,6 +12701,7 @@ async function joinWaitlist() {
       <button class="app-nav-link" onclick="goTo('screen-app')">← Back</button>
       <button class="app-nav-link" onclick="goTo('screen-about')">About</button>
       <button class="app-nav-link" onclick="openFaq('screen-app')">FAQ</button>
+      <a class="app-nav-link" href="/guides/">Guides</a>
       <a class="app-nav-link" href="pricing.html">Pricing</a>
       <a class="app-nav-link" href="privacy.html">Privacy</a>
       <a class="app-nav-link" href="terms.html">Terms</a>
@@ -12917,6 +12929,7 @@ async function joinWaitlist() {
       <span id="faqExtraNav">
         <button class="app-nav-link" onclick="goTo('screen-about')">About</button>
         <button class="app-nav-link" onclick="goTo('screen-contact')">Contact</button>
+        <a class="app-nav-link" href="/guides/">Guides</a>
         <a class="app-nav-link" href="pricing.html">Pricing</a>
         <a class="app-nav-link" href="privacy.html">Privacy</a>
         <a class="app-nav-link" href="terms.html">Terms</a>
