@@ -4534,9 +4534,9 @@ renderLocationQuick('locationInput', 'locationQuickRow');
 /* ── Occasions ── */
 const occasions = [
   { id: 'work', name: 'Work', hint: 'Office & professional', children: ['Business formal','Business casual','Creative field','Client-facing','Working from home'] },
-  { id: 'active', name: 'Active', hint: 'Sport & movement', children: ['Yoga / Pilates','Running','HIIT / gym','Swimming','Hiking'] },
+  { id: 'active', name: 'Active', hint: 'Sport & movement', children: ['Yoga / Pilates','Running','HIIT / gym','Swimming','Hiking','Skiing / snowboarding'] },
   { id: 'social', name: 'Social', hint: 'Evenings & events', children: ['Casual daytime','Brunch / lunch','Date night','Cocktail party','Wedding guest','Black tie / gala'] },
-  { id: 'vacation', name: 'Vacation', hint: 'Travel & getaways', children: ['Beach / resort','City break','Safari / adventure','Ski / cold weather'] },
+  { id: 'vacation', name: 'Vacation', hint: 'Travel & getaways', children: ['Beach / resort','City break','Safari / adventure','Après-ski / cold weather'] },
   { id: 'life', name: 'Life moments', hint: 'Special occasions', children: ['Job interview','First date','Meeting the parents','Graduation','Baby shower'] },
   // "Coming up" (4 Dec 2026): holidays and celebrations in the next ten weeks
   // or so; its hint and choices are worked out from today — see HOLIDAYS.
@@ -4999,8 +4999,20 @@ function selectFollowUp(el) {
   el.classList.add('selected');
   session.occasionChild = base + ' · ' + el.dataset.opt;
 }
+/* Occasions with a note of their own (15 Dec 2026).  Skiing sits under
+   Active, since many people ski near home; it's for the slopes.  The
+   Vacation choice (was "Ski / cold weather") is for everything off them. */
+const OCCASION_NOTES = {
+  'active|Skiing / snowboarding': 'on the slopes, skiing or snowboarding — ski or snowboard jackets and trousers or a one-piece ski suit, thermal base layers, a warm mid layer (fleece or light down), and ski socks, gloves or mittens, a neck warmer or a beanie; waterproof, warm and breathable, cut for movement, in flattering shapes and colours that suit them',
+  'vacation|Après-ski / cold weather': 'a ski or cold-weather trip, off the slopes — après-ski, cosy evenings and walking around a snowy town: chunky knits, warm coats or puffers, snow boots with grip, thermal layers that go under everyday clothes; not technical ski gear'
+};
+// Saved searches from before an occasion was renamed.
+const OCCASION_RENAMED = { 'Ski / cold weather': 'Après-ski / cold weather' };
+
 // The second step's note for the search (holidays use seasonalNote()).
 function occasionFollowUpNote() {
+  const own = OCCASION_NOTES[session.occasionParent + '|' + session.occasionChild];
+  if (own) return 'Occasion detail: ' + own + '.';
   if (session.occasionParent !== 'social') return '';
   const [base, opt] = splitOccasionChoice(session.occasionChild);
   const f = OCCASION_FOLLOW_UPS[base];
@@ -11292,8 +11304,9 @@ function rerunSearch(idx) {
         const chips = [...document.querySelectorAll('#occasionChildren .chip')];
         // "Christmas · dressy", "Wedding guest · Cocktail": the occasion,
         // then its second-step choice.
-        const [base, opt] = splitOccasionChoice(p.occasionChild);
-        const childBtn = chips.find(b => b.dataset.value === p.occasionChild) || chips.find(b => b.dataset.value === base);
+        const wanted = OCCASION_RENAMED[p.occasionChild] || p.occasionChild;
+        const [base, opt] = splitOccasionChoice(wanted);
+        const childBtn = chips.find(b => b.dataset.value === wanted) || chips.find(b => b.dataset.value === base);
         if (childBtn) selectOccasionChild(childBtn);
         if (childBtn && opt && childBtn.dataset.value === base) {
           const o = [...document.querySelectorAll('#followUpRow .chip')].find(b => b.dataset.opt === opt);
