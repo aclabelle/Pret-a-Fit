@@ -963,6 +963,12 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
 /* Small phones, once "Plans" joined the menu (29 Nov 2026): a little less
    spacing so the logo keeps clear of the first link. */
 @media (max-width: 540px) { .app-topbar { gap: 14px; } }
+/* Guides in the main menu only where there's room (15 Dec 2026); on
+   smaller screens it's in the footer of every screen instead.  Narrow
+   tablets (541–760px) also drop About and Contact: the menu ran into the
+   logo there. */
+@media (max-width: 800px) { a.nav-guides { display: none; } }
+@media (max-width: 760px) { .nav-wide-only { display: none; } }
 /* Phones (15 Dec 2026, with Guides): the About and Contact pages' menus
    were already a little wider than a phone, so they wrap onto a second line
    rather than run off the edge.  The main menu still fits on one. */
@@ -3534,6 +3540,7 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
       <button class="app-nav-link" id="navPlans" onclick="openPlansFromMenu()">Plans</button>
       <button class="app-nav-link" onclick="openWishlist()">Saved</button>
       <button class="app-nav-link" onclick="openGiftScreen()"><span class="nav-long">Give a gift</span><span class="nav-short">Gifts</span></button>
+      <a class="app-nav-link nav-guides" href="/guides/">Guides</a>
       <button class="app-nav-link nav-wide-only" onclick="goTo('screen-about')">About</button>
       <button class="app-nav-link" onclick="openFaq('screen-app')">FAQ</button>
       <button class="app-nav-link nav-wide-only" onclick="goTo('screen-contact')">Contact</button>
@@ -4200,11 +4207,14 @@ function addSocialFooters() {
     '<a class="sf-link" href="pricing.html">Pricing</a>' +
     '<a class="sf-link" href="privacy.html">Privacy</a>' +
     '<a class="sf-link" href="terms.html">Terms</a></div>';
+  // Every other screen's footer links the style guides (15 Dec 2026), so
+  // signed-in members can find them; on phones the top menu has no room.
+  const guidesLink = '<div class="sf-links"><a class="sf-link" href="/guides/">Style guides</a></div>';
   SOCIAL_FOOTER_SCREENS.forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.querySelector(':scope > .social-footer')) {
-      el.insertAdjacentHTML('beforeend', id === 'screen-hero'
-        ? html.replace('<div class="social-footer">', '<div class="social-footer">' + heroLinks) : html);
+      el.insertAdjacentHTML('beforeend', html.replace('<div class="social-footer">',
+        '<div class="social-footer">' + (id === 'screen-hero' ? heroLinks : guidesLink)));
     }
   });
 }
