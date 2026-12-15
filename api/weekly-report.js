@@ -81,7 +81,7 @@ export function figures(week, prev) {
 
 const SOURCE_LABELS = { instagram: 'Instagram', tiktok: 'TikTok', whatsapp: 'WhatsApp', facebook: 'Facebook',
   pinterest: 'Pinterest', linkedin: 'LinkedIn', youtube: 'YouTube', threads: 'Threads', google: 'Google', bing: 'Bing',
-  email: 'Email', invite: 'Invite links (?code=)', homescreen: 'Home-screen icon', direct: 'Direct or unknown', other: 'Other sites' };
+  email: 'Email', invite: 'Invite links (?code=)', guides: 'Our style guides', homescreen: 'Home-screen icon', direct: 'Direct or unknown', other: 'Other sites' };
 
 /* Each step as a count, with the share of the step before that matters:
    Begin out of the opening screen, a search out of finishing the questions,

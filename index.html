@@ -5543,6 +5543,7 @@ function updateUserAvatar() {
    personal, and wiping them would hand anyone a fresh set of free searches
    just by signing out. */
 function clearPersonalState() {
+  try { localStorage.removeItem('pafMember'); } catch (e) {}
   Object.assign(profile, {
     gender: '', body: '', colourMethod: '', colourTone: '', colourSeason: '',
     vibes: [], muses: [], retailers: [], sizeSystem: 'US', size: '', location: '', height: '',
@@ -7515,6 +7516,7 @@ function visitSource() {
   }
   if (q.get('code') || q.get('gift')) return 'invite';
   try { if (matchMedia('(display-mode: standalone)').matches || navigator.standalone) return 'homescreen'; } catch (e) {}
+  if (cameFromGuide()) return 'guides';
   let host = '';
   try { host = new URL(document.referrer).hostname.toLowerCase(); } catch (e) {}
   if (!host || host === location.hostname) return 'direct';
@@ -7524,6 +7526,15 @@ function visitSource() {
     [/(^|\.)google\./, 'google'], [/(^|\.)bing\.com$/, 'bing'], [/(^|\.)mail\.|outlook\.|proton\.me$/, 'email']];
   for (const [re, k] of map) if (re.test(host)) return k;
   return 'other';
+}
+/* Arrived from one of the style guides (15 Dec 2026): a guide page on this
+   site sent them, or the link said ?from=guide. */
+function cameFromGuide() {
+  if (new URLSearchParams(location.search).get('from') === 'guide') return true;
+  try {
+    const r = new URL(document.referrer);
+    return r.host === location.host && r.pathname.startsWith('/guides');
+  } catch (e) { return false; }
 }
 function ownerDevice() {
   const staff = isStaff();
@@ -12331,10 +12342,22 @@ async function init() {
     // Hide the sign-in link — they are already signed in
     if (heroSignIn) heroSignIn.style.display = 'none';
     forgetGuestProfile();
+    // The style guides read this to show members "Go to your search" rather
+    // than "Try a free search" (15 Dec 2026).  Only "signed in on this
+    // device": nothing else about them.  Cleared on sign-out.
+    try { localStorage.setItem('pafMember', '1'); } catch (e) {}
     // Affiliate consent: use / keep in step with their account (9 Dec 2026).
     adoptAccountConsent(); refreshShopLinks(); syncConsentWithAccount();
   } else if (!backFromGoogle) {
+    try { localStorage.removeItem('pafMember'); } catch (e) {}
     restoreGuestProfile();
+  }
+  // From a style guide, someone we already know (signed in, or a guest
+  // remembered on this device) goes straight to the search, not the
+  // welcome-back screen (15 Dec 2026).
+  if (cameFromGuide() && profile.gender && !backFromGoogle &&
+      document.getElementById('screen-hero').classList.contains('active')) {
+    goTo('screen-app');
   }
   stepsReady();
 
