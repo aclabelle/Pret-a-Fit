@@ -4533,7 +4533,7 @@ renderLocationQuick('locationInput', 'locationQuickRow');
 
 /* ── Occasions ── */
 const occasions = [
-  { id: 'work', name: 'Work', hint: 'Office & professional', children: ['Business formal','Business casual','Creative field','Client-facing','Working from home'] },
+  { id: 'work', name: 'Work', hint: 'Office & professional', children: ['Business formal','Business casual','Creative field','Client-facing','Working from home','Business travel'] },
   { id: 'active', name: 'Active', hint: 'Sport & movement', children: ['Yoga / Pilates','Running','HIIT / gym','Swimming','Hiking','Skiing / snowboarding'] },
   { id: 'social', name: 'Social', hint: 'Evenings & events', children: ['Casual daytime','Brunch / lunch','Date night','Cocktail party','Wedding guest','Black tie / gala'] },
   { id: 'vacation', name: 'Vacation', hint: 'Travel & getaways', children: ['Beach / resort','City break','Safari / adventure','Après-ski / cold weather'] },
@@ -4966,15 +4966,22 @@ function selectOccasionChild(el) {
    again, or "Not sure", goes back to the plain occasion. */
 const WEDDING_GUEST = 'Wedding guest';
 const OCCASION_FOLLOW_UPS = {
-  'Wedding guest': { question: 'Dress code on the invitation', none: 'Not sure', options: [
+  'Wedding guest': { parent: 'social', question: 'Dress code on the invitation', none: 'Not sure', options: [
     { label: 'Black tie', guide: 'floor-length gowns or very elegant evening dresses, luxurious fabrics; men in a tuxedo' },
     { label: 'Formal', guide: 'long dresses or dressy midi or cocktail dresses, elegant jumpsuits; men in a dark suit and tie' },
     { label: 'Cocktail', guide: 'knee to midi-length dresses, dressy separates or a smart jumpsuit; men in a suit, tie optional' },
     { label: 'Smart casual', guide: 'polished day dresses, smart separates or a jumpsuit; men in chinos or tailored trousers with a blazer, no tie needed' },
     { label: 'Beach', guide: 'light, breathable fabrics (linen, cotton, chiffon), flowing midi or maxi dresses; flat sandals, block heels or wedges that work on sand; men in a linen suit or light trousers with a shirt' }] },
-  'Date night': { question: 'Dressy or casual?', options: [
+  'Date night': { parent: 'social', question: 'Dressy or casual?', options: [
     { label: 'dressy', guide: 'a dressy date — a nice restaurant, a cocktail bar or a show: polished and a little glamorous, something they feel great in' },
-    { label: 'casual', guide: 'a relaxed date — drinks, a casual dinner, a film or a walk: effortless and flattering, elevated everyday pieces rather than anything too done-up' }] }
+    { label: 'casual', guide: 'a relaxed date — drinks, a casual dinner, a film or a walk: effortless and flattering, elevated everyday pieces rather than anything too done-up' }] },
+  // Business travel (15 Dec 2026): note = always; the dress code adds to it.
+  'Business travel': { parent: 'work', question: "What's the dress code?",
+    note: 'a business trip — pieces that pack well and resist creasing (wool crepe, jersey, ponte, technical or stretch blends), a small capsule that mixes into several outfits for meetings, dinners and the travel day, ideally carry-on only; a polished but comfortable outfit for the flight that can go straight to a meeting, layers for cold planes and changing climates, and comfortable, professional shoes for airports and walking',
+    options: [
+      { label: 'Business formal', guide: 'Dress code for the trip: business formal — suits and tailoring, structured dresses, crisp shirts and blouses, in travel-friendly versions' },
+      { label: 'Business casual', guide: 'Dress code for the trip: business casual — blazers, tailored trousers, knitwear, smart dresses, loafers or low heels; no full suit needed' },
+      { label: 'Smart casual', guide: 'Dress code for the trip: smart casual, as at a conference or a start-up — elevated separates, smart knits, dark jeans or chinos with a blazer, clean trainers or loafers' }] }
 };
 function splitOccasionChoice(v) {
   const i = String(v || '').indexOf(' · ');
@@ -4985,7 +4992,8 @@ function occasionFollowUp(parent, child) {
     const h = upcomingHolidays().find(x => x.label === child);
     return h && h.variants ? { question: h.question || 'Dressy or casual?', options: h.variants } : null;
   }
-  return parent === 'social' ? OCCASION_FOLLOW_UPS[child] || null : null;
+  const f = OCCASION_FOLLOW_UPS[child];
+  return f && f.parent === parent ? f : null;
 }
 function selectFollowUp(el) {
   const was = el.classList.contains('selected');
@@ -5013,15 +5021,15 @@ const OCCASION_RENAMED = { 'Ski / cold weather': 'Après-ski / cold weather' };
 function occasionFollowUpNote() {
   const own = OCCASION_NOTES[session.occasionParent + '|' + session.occasionChild];
   if (own) return 'Occasion detail: ' + own + '.';
-  if (session.occasionParent !== 'social') return '';
   const [base, opt] = splitOccasionChoice(session.occasionChild);
   const f = OCCASION_FOLLOW_UPS[base];
-  if (!f) return '';
+  if (!f || f.parent !== session.occasionParent) return '';
   const o = opt && f.options.find(x => x.label === opt);
   if (base === WEDDING_GUEST)
     return (o ? 'Wedding dress code: ' + o.label + ' — ' + o.guide + '.  ' : '') +
       'As a wedding guest, avoid white, ivory and cream, and anything that could upstage the couple.';
-  return o ? 'Occasion detail: ' + o.guide + '.' : '';
+  return [f.note ? 'Occasion detail: ' + f.note + '.' : '', o ? (f.note ? o.guide : 'Occasion detail: ' + o.guide) + '.' : '']
+    .filter(Boolean).join('  ');
 }
 
 function selectClimate(el) {
