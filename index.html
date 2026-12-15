@@ -584,6 +584,22 @@ select.text-input { cursor: pointer; }
   letter-spacing: 0.04em;
 }
 .app-logo-small em { font-style: italic; color: var(--bark); }
+/* The logo is a link home on every app screen (15 Dec 2026). */
+button.app-logo-small { background: none; border: none; padding: 0; margin: 0; cursor: pointer; text-align: left; }
+button.app-logo-small:hover em, button.app-logo-small:focus-visible em { color: var(--ink); }
+/* The screen you're on, in the menu. */
+.app-nav-link[aria-current="page"] { color: var(--ink); }
+/* "← Back" sits under the menu, at the start of the page (15 Dec 2026). */
+.page-back {
+  display: block; align-self: flex-start; margin: 1.1rem 0 0 2rem; padding: 4px 0; background: none; border: none; cursor: pointer;
+  font-family: system-ui, sans-serif; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--bark);
+}
+.page-back:hover, .page-back:focus-visible { color: var(--ink); }
+@media (max-width: 420px) { .page-back { margin-left: 1.1rem; } }
+/* Saved and Profile mean nothing to someone who hasn't started yet. */
+body.no-profile .nav-needs-profile { display: none; }
+/* FAQ opened from the coming-soon gate stays a dead end: no menu. */
+body.gate-faq #screen-faq .app-nav { display: none; }
 
 .app-topbar-right {
   font-size: 10px;
@@ -974,7 +990,6 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
    rather than run off the edge.  The main menu still fits on one. */
 @media (max-width: 540px) {
   .app-nav { flex-wrap: wrap; justify-content: flex-end; row-gap: 0.45rem; }
-  #faqExtraNav { display: contents; }   /* its links wrap like the others */
 }
 @media (max-width: 420px) {
   .app-topbar { padding-left: 1.1rem; padding-right: 1.1rem; }
@@ -3532,23 +3547,9 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
 <!-- ══ SCREEN 9: MAIN APP ══ -->
 <div class="screen" id="screen-app">
   <div class="app-topbar">
-    <div class="app-logo-small">prêt-à-<em>fit</em></div>
-    <nav class="app-nav">
-      <!-- "Plans" (added 29 Nov 2026): for guests and free users only, so the
-           plans can be found before the free search runs out.  Hidden once
-           someone subscribes or has a gift — see refreshPlansPrompts(). -->
-      <button class="app-nav-link" id="navPlans" onclick="openPlansFromMenu()">Plans</button>
-      <button class="app-nav-link" onclick="openWishlist()">Saved</button>
-      <button class="app-nav-link" onclick="openGiftScreen()"><span class="nav-long">Give a gift</span><span class="nav-short">Gifts</span></button>
-      <a class="app-nav-link nav-guides" href="/guides/">Guides</a>
-      <button class="app-nav-link nav-wide-only" onclick="goTo('screen-about')">About</button>
-      <button class="app-nav-link" onclick="openFaq('screen-app')">FAQ</button>
-      <button class="app-nav-link nav-wide-only" onclick="goTo('screen-contact')">Contact</button>
-      <button class="app-nav-link" onclick="openProfile()"><span class="nav-long">Edit profile</span><span class="nav-short">Profile</span></button>
-      <div id="userAvatarWrap" style="display:none;">
-        <button class="user-avatar" id="userAvatarBtn" onclick="handleUserMenu()" title="Account"></button>
-      </div>
-    </nav>
+    <button type="button" class="app-logo-small app-logo-home" onclick="goHome()" aria-label="Prêt-à-Fit: home">prêt-à-<em>fit</em></button>
+    <!-- Filled by buildAppNavs(): the same menu on every app screen (15 Dec 2026). -->
+    <nav class="app-nav" data-current="screen-app"></nav>
   </div>
 
   <div class="app-body">
@@ -3798,14 +3799,15 @@ const session = {
 let faqReturnScreen = 'screen-app';
 
 function openFaq(from) {
-  faqReturnScreen = from || 'screen-app';
-  const extra = document.getElementById('faqExtraNav');
-  if (extra) extra.style.display = (faqReturnScreen === 'screen-comingsoon') ? 'none' : '';
+  const here = (document.querySelector('.screen.active') || {}).id;
+  faqReturnScreen = from || here || 'screen-app';
+  // From the gate: no menu (see body.gate-faq), so no way into the app.
+  document.body.classList.toggle('gate-faq', faqReturnScreen === 'screen-comingsoon');
   goTo('screen-faq');
 }
 
 function closeFaq() {
-  goTo(faqReturnScreen);
+  goBack();
 }
 
 /* ── Height ───────────────────────────────────────────────────────────────
@@ -4200,16 +4202,16 @@ function addSocialFooters() {
     '<button class="sf-cookie" style="display:none" onclick="maybeShowConsentBanner(true)">Cookie settings</button></div>';
   // The opening screen also links the FAQ and the policy pages (13 Dec
   // 2026), so a first-time visitor can check who we are before starting.
-  const heroLinks = '<div class="sf-links">' +
-    '<button type="button" class="sf-link" onclick="openFaq(\'screen-hero\')">FAQ</button>' +
-    // Style guides (15 Dec 2026): standalone pages in the guides folder.
-    '<a class="sf-link" href="/guides/">Guides</a>' +
+  // The site's pages, the same on every screen and on the guide and policy
+  // pages (15 Dec 2026).  The opening screen has no menu, so it adds FAQ.
+  const siteLinks = '<a class="sf-link" href="/guides/">Guides</a>' +
     '<a class="sf-link" href="pricing.html">Pricing</a>' +
     '<a class="sf-link" href="privacy.html">Privacy</a>' +
-    '<a class="sf-link" href="terms.html">Terms</a></div>';
-  // Every other screen's footer links the style guides (15 Dec 2026), so
-  // signed-in members can find them; on phones the top menu has no room.
-  const guidesLink = '<div class="sf-links"><a class="sf-link" href="/guides/">Style guides</a></div>';
+    '<a class="sf-link" href="terms.html">Terms</a>' +
+    '<a class="sf-link" href="refunds.html">Refunds</a>';
+  const heroLinks = '<div class="sf-links">' +
+    '<button type="button" class="sf-link" onclick="openFaq(\'screen-hero\')">FAQ</button>' + siteLinks + '</div>';
+  const guidesLink = '<div class="sf-links">' + siteLinks + '</div>';
   SOCIAL_FOOTER_SCREENS.forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.querySelector(':scope > .social-footer')) {
@@ -4219,6 +4221,73 @@ function addSocialFooters() {
   });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addSocialFooters); else addSocialFooters();
+
+/* ── One menu for every app screen (15 Dec 2026) ───────────────────────────
+   Search, Profile, Saved, Gifts, About, Contact and FAQ all show the same
+   menu, with the screen you're on highlighted.  The logo goes home (the
+   search, or the opening screen for someone who hasn't started), and
+   "← Back" under the menu returns to the screen you came from.  Only the
+   search screen's copy carries the ids (navPlans, userAvatarWrap) older code
+   looks for; the rest is found by class. */
+function appNavHtml(current) {
+  const cur = id => id === current ? ' aria-current="page"' : '';
+  const main = current === 'screen-app';
+  return `<button class="app-nav-link nav-plans"${main ? ' id="navPlans"' : ''} onclick="openPlansFromMenu()">Plans</button>
+      <button class="app-nav-link nav-needs-profile" onclick="openWishlist()"${cur('screen-wishlist')}>Saved</button>
+      <button class="app-nav-link" onclick="openGiftScreen()"${cur('screen-gift')}><span class="nav-long">Give a gift</span><span class="nav-short">Gifts</span></button>
+      <a class="app-nav-link nav-guides" href="/guides/">Guides</a>
+      <button class="app-nav-link nav-wide-only" onclick="goTo('screen-about')"${cur('screen-about')}>About</button>
+      <button class="app-nav-link" onclick="openFaq()"${cur('screen-faq')}>FAQ</button>
+      <button class="app-nav-link nav-wide-only" onclick="goTo('screen-contact')"${cur('screen-contact')}>Contact</button>
+      <button class="app-nav-link nav-needs-profile" onclick="openProfile()"${cur('screen-profile')}><span class="nav-long">Edit profile</span><span class="nav-short">Profile</span></button>
+      <div class="user-avatar-wrap"${main ? ' id="userAvatarWrap"' : ''} style="display:none;">
+        <button class="user-avatar"${main ? ' id="userAvatarBtn"' : ''} onclick="handleUserMenu()" title="Account"></button>
+      </div>`;
+}
+function buildAppNavs() {
+  document.querySelectorAll('.app-topbar > .app-nav[data-current]').forEach(nav => {
+    if (nav.childElementCount) return;
+    const id = nav.dataset.current;
+    nav.innerHTML = appNavHtml(id);
+    if (id !== 'screen-app') {
+      nav.parentElement.insertAdjacentHTML('afterend', '<button type="button" class="page-back" onclick="goBack()">&larr; Back</button>');
+    }
+  });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildAppNavs); else buildAppNavs();
+
+// Where "home" is: the search once someone has a profile, else the start.
+function goHome() {
+  if (document.body.classList.contains('gate-faq')) { goTo('screen-comingsoon'); return; }
+  goTo(profile.gender ? 'screen-app' : 'screen-hero');
+}
+
+/* Screens visited, so "← Back" can return to the one before, as a browser's
+   Back does.  Only the app's pages are remembered, not the steps of the
+   questions or the body and colour quizzes (a profile edit that goes through
+   them comes back to Profile, and Back from there skips them).  Going home
+   starts afresh.  Back reopens Profile, Saved and Gifts through their own
+   functions, so they show up to date. */
+const NAV_PAGES = ['screen-hero', 'screen-comingsoon', 'screen-app', 'screen-profile', 'screen-wishlist', 'screen-about', 'screen-contact', 'screen-gift', 'screen-faq'];
+let navStack = [], navGoingBack = false;
+const NAV_REOPEN = { 'screen-profile': () => openProfile(), 'screen-wishlist': () => openWishlist(), 'screen-gift': () => openGiftScreen() };
+function goBack() {
+  const here = (document.querySelector('.screen.active') || {}).id;
+  let target = navStack.pop();
+  while (target && target === here) target = navStack.pop();
+  if (!target) { goHome(); return; }
+  navGoingBack = true;
+  if (NAV_REOPEN[target]) NAV_REOPEN[target](); else goTo(target);
+  navGoingBack = false;
+}
+function noteNavigation(fromId, toId) {
+  if (!fromId || fromId === toId) return;
+  if (navGoingBack) return;
+  if (toId === 'screen-app' || toId === 'screen-hero') { navStack = []; return; }
+  if (!NAV_PAGES.includes(fromId)) return;
+  navStack.push(fromId);
+  if (navStack.length > 30) navStack.shift();
+}
 
 function goTo(id) {
   // Someone re-doing their body or colour assessment from the Profile. The
@@ -4242,6 +4311,7 @@ function goTo(id) {
   }
   document.body.classList.toggle('from-profile', !!assessmentFromProfile);
   const current = document.querySelector('.screen.active');
+  noteNavigation(current && current.id, id);
   if (current) {
     current.classList.remove('visible');
     setTimeout(() => { current.classList.remove('active'); showScreen(id); }, 300);
@@ -4261,6 +4331,9 @@ function showScreen(id) {
     renderHeightOptions('heightRow');
     renderDueMonthOptions('dueMonthInput');
   }
+  // Saved and Profile only appear in the menu once there's a profile.
+  document.body.classList.toggle('no-profile', !profile.gender && !(clerkInstance && clerkInstance.user));
+  if (id !== 'screen-faq') document.body.classList.remove('gate-faq');
   el.classList.add('active');
   setTimeout(() => el.classList.add('visible'), 20);
   updateDots(id);
@@ -5513,15 +5586,21 @@ async function enterApp() {
 /* ── User avatar in nav ── */
 function updateUserAvatar() {
   if (!clerkInstance || !clerkInstance.user) return;
-  const wrap = document.getElementById('userAvatarWrap');
-  const btn = document.getElementById('userAvatarBtn');
+  buildAppNavs();
   const user = clerkInstance.user;
-  wrap.style.display = 'block';
   const imgUrl = user.imageUrl;
   const initials = ((user.firstName?.[0] || '') + (user.lastName?.[0] || '')) || (user.emailAddresses?.[0]?.emailAddress?.[0]?.toUpperCase() || '?');
-  btn.innerHTML = imgUrl
-    ? `<img src="${imgUrl}" alt="Account">`
-    : initials;
+  // Every screen's menu has the avatar (15 Dec 2026).
+  document.querySelectorAll('.user-avatar-wrap').forEach(wrap => {
+    wrap.style.display = 'block';
+    const btn = wrap.querySelector('.user-avatar');
+    if (imgUrl) {
+      btn.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = imgUrl; img.alt = 'Account';
+      btn.appendChild(img);
+    } else btn.textContent = initials;
+  });
 }
 
 /* ── Clearing one person's data off a shared device ───────────────────────
@@ -5616,7 +5695,7 @@ function handleUserMenu() {
   if (confirmed) {
     clerkInstance.signOut().then(() => {
       clearPersonalState();
-      document.getElementById('userAvatarWrap').style.display = 'none';
+      document.querySelectorAll('.user-avatar-wrap').forEach(w => { w.style.display = 'none'; });
       goTo('screen-hero');
     });
   }
@@ -7536,6 +7615,15 @@ function cameFromGuide() {
     return r.host === location.host && r.pathname.startsWith('/guides');
   } catch (e) { return false; }
 }
+/* Arrived from one of our own pages: a guide, or Pricing, Terms, Privacy or
+   Refunds (their logo, "Try it free" / "Open the app"). */
+function cameFromOwnPage() {
+  if (cameFromGuide()) return true;
+  try {
+    const r = new URL(document.referrer);
+    return r.host === location.host && !['/', '/index.html', '/preview'].includes(r.pathname);
+  } catch (e) { return false; }
+}
 function ownerDevice() {
   const staff = isStaff();
   try {
@@ -7875,8 +7963,7 @@ function refreshPlansPrompts() {
   let a;
   try { a = searchAllowance(); } catch (e) { return; }
   const paid = (typeof hasPaidAccess === 'function' && hasPaidAccess()) || a.kind === 'staff';
-  const nav = document.getElementById('navPlans');
-  if (nav) nav.style.display = paid ? 'none' : '';
+  document.querySelectorAll('.nav-plans').forEach(nav => { nav.style.display = paid ? 'none' : ''; });
   const line = document.getElementById('searchAllowanceLine');
   if (!line) return;
   if (a.kind === 'staff' || session.occasionParent === 'fitcheck') { line.style.display = 'none'; return; }
@@ -12352,10 +12439,10 @@ async function init() {
     try { localStorage.removeItem('pafMember'); } catch (e) {}
     restoreGuestProfile();
   }
-  // From a style guide, someone we already know (signed in, or a guest
-  // remembered on this device) goes straight to the search, not the
-  // welcome-back screen (15 Dec 2026).
-  if (cameFromGuide() && profile.gender && !backFromGoogle &&
+  // From a style guide or a policy page, someone we already know (signed
+  // in, or a guest remembered on this device) goes straight to the search,
+  // not the welcome-back screen (15 Dec 2026).
+  if (cameFromOwnPage() && profile.gender && !backFromGoogle &&
       document.getElementById('screen-hero').classList.contains('active')) {
     goTo('screen-app');
   }
@@ -12442,12 +12529,9 @@ async function joinWaitlist() {
 <!-- ══ SCREEN: PROFILE ══ -->
 <div class="screen" id="screen-profile">
   <div class="app-topbar">
-    <div class="app-logo-small">prêt-à-<em>fit</em></div>
-    <nav class="app-nav">
-      <button class="app-nav-link" onclick="goTo('screen-app')">← Back</button>
-      <button class="app-nav-link" onclick="goTo('screen-about')">About</button>
-      <button class="app-nav-link" onclick="goTo('screen-contact')">Contact</button>
-    </nav>
+    <button type="button" class="app-logo-small app-logo-home" onclick="goHome()" aria-label="Prêt-à-Fit: home">prêt-à-<em>fit</em></button>
+    <!-- Filled by buildAppNavs(): the same menu on every app screen (15 Dec 2026). -->
+    <nav class="app-nav" data-current="screen-profile"></nav>
   </div>
   <div class="app-body">
     <div style="padding:1.5rem 0 0.5rem;">
@@ -12621,12 +12705,9 @@ async function joinWaitlist() {
 
 <div class="screen" id="screen-wishlist">
   <div class="app-topbar">
-    <div class="app-logo-small">prêt-à-<em>fit</em></div>
-    <nav class="app-nav">
-      <button class="app-nav-link" onclick="goTo('screen-app')">← Back</button>
-      <button class="app-nav-link" onclick="goTo('screen-about')">About</button>
-      <button class="app-nav-link" onclick="goTo('screen-contact')">Contact</button>
-    </nav>
+    <button type="button" class="app-logo-small app-logo-home" onclick="goHome()" aria-label="Prêt-à-Fit: home">prêt-à-<em>fit</em></button>
+    <!-- Filled by buildAppNavs(): the same menu on every app screen (15 Dec 2026). -->
+    <nav class="app-nav" data-current="screen-wishlist"></nav>
   </div>
   <div class="app-body">
 
@@ -12681,16 +12762,9 @@ async function joinWaitlist() {
 
 <div class="screen" id="screen-about">
   <div class="app-topbar">
-    <div class="app-logo-small">prêt-à-<em>fit</em></div>
-    <nav class="app-nav">
-      <button class="app-nav-link" onclick="goTo('screen-app')">← Back</button>
-      <button class="app-nav-link" onclick="openFaq('screen-app')">FAQ</button>
-      <button class="app-nav-link" onclick="goTo('screen-contact')">Contact</button>
-      <a class="app-nav-link" href="/guides/">Guides</a>
-      <a class="app-nav-link" href="pricing.html">Pricing</a>
-      <a class="app-nav-link" href="privacy.html">Privacy</a>
-      <a class="app-nav-link" href="terms.html">Terms</a>
-    </nav>
+    <button type="button" class="app-logo-small app-logo-home" onclick="goHome()" aria-label="Prêt-à-Fit: home">prêt-à-<em>fit</em></button>
+    <!-- Filled by buildAppNavs(): the same menu on every app screen (15 Dec 2026). -->
+    <nav class="app-nav" data-current="screen-about"></nav>
   </div>
   <div class="editorial-body">
     <div class="editorial-wrap">
@@ -12729,16 +12803,9 @@ async function joinWaitlist() {
 <!-- ══ SCREEN: CONTACT ══ -->
 <div class="screen" id="screen-contact">
   <div class="app-topbar">
-    <div class="app-logo-small">prêt-à-<em>fit</em></div>
-    <nav class="app-nav">
-      <button class="app-nav-link" onclick="goTo('screen-app')">← Back</button>
-      <button class="app-nav-link" onclick="goTo('screen-about')">About</button>
-      <button class="app-nav-link" onclick="openFaq('screen-app')">FAQ</button>
-      <a class="app-nav-link" href="/guides/">Guides</a>
-      <a class="app-nav-link" href="pricing.html">Pricing</a>
-      <a class="app-nav-link" href="privacy.html">Privacy</a>
-      <a class="app-nav-link" href="terms.html">Terms</a>
-    </nav>
+    <button type="button" class="app-logo-small app-logo-home" onclick="goHome()" aria-label="Prêt-à-Fit: home">prêt-à-<em>fit</em></button>
+    <!-- Filled by buildAppNavs(): the same menu on every app screen (15 Dec 2026). -->
+    <nav class="app-nav" data-current="screen-contact"></nav>
   </div>
   <div class="editorial-body">
     <div class="editorial-wrap" style="max-width:560px;">
@@ -12886,11 +12953,9 @@ async function joinWaitlist() {
 <!-- ══ SCREEN: GIFTS (28 Nov 2026) ══ -->
 <div class="screen" id="screen-gift">
   <div class="app-topbar">
-    <div class="app-logo-small">prêt-à-<em>fit</em></div>
-    <nav class="app-nav">
-      <button class="app-nav-link" onclick="goTo(giftReturnScreen)">← Back</button>
-      <button class="app-nav-link" onclick="openFaq('screen-gift')">FAQ</button>
-    </nav>
+    <button type="button" class="app-logo-small app-logo-home" onclick="goHome()" aria-label="Prêt-à-Fit: home">prêt-à-<em>fit</em></button>
+    <!-- Filled by buildAppNavs(): the same menu on every app screen (15 Dec 2026). -->
+    <nav class="app-nav" data-current="screen-gift"></nav>
   </div>
   <div class="app-body">
     <div style="padding:1.5rem 0 0.5rem;">
@@ -12956,18 +13021,9 @@ async function joinWaitlist() {
 <!-- ══ SCREEN: FAQ ══ -->
 <div class="screen" id="screen-faq">
   <div class="app-topbar">
-    <div class="app-logo-small">prêt-à-<em>fit</em></div>
-    <nav class="app-nav" id="faqNav">
-      <button class="app-nav-link" onclick="closeFaq()">← Back</button>
-      <span id="faqExtraNav">
-        <button class="app-nav-link" onclick="goTo('screen-about')">About</button>
-        <button class="app-nav-link" onclick="goTo('screen-contact')">Contact</button>
-        <a class="app-nav-link" href="/guides/">Guides</a>
-        <a class="app-nav-link" href="pricing.html">Pricing</a>
-        <a class="app-nav-link" href="privacy.html">Privacy</a>
-        <a class="app-nav-link" href="terms.html">Terms</a>
-      </span>
-    </nav>
+    <button type="button" class="app-logo-small app-logo-home" onclick="goHome()" aria-label="Prêt-à-Fit: home">prêt-à-<em>fit</em></button>
+    <!-- Filled by buildAppNavs(): the same menu on every app screen (15 Dec 2026). -->
+    <nav class="app-nav" data-current="screen-faq"></nav>
   </div>
   <div class="editorial-body">
     <div class="editorial-wrap">
