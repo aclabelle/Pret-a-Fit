@@ -56,11 +56,14 @@ h1,h2,h3{font-family:Georgia,serif;font-weight:400;color:var(--ink)}
 .nav{display:flex;flex-wrap:wrap;gap:1.1rem}
 .nav a{font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--bark);text-decoration:none}
 .nav a:hover,.nav a[aria-current="page"]{color:var(--ink)}
+@media(max-width:400px){.topbar{padding:1rem 1.25rem}.nav{gap:.85rem}}
 </style>
 <div class="topbar">
   <a class="logo" href="/">pr&ecirc;t-&agrave;-<em>fit</em></a>
   <nav class="nav">
     <a href="/guides/" aria-current="page">Guides</a>
+    <a href="/?open=about">About</a>
+    <a href="/?open=faq">FAQ</a>
     <a href="/pricing.html">Pricing</a>
     <a href="/">Try it free</a>
   </nav>

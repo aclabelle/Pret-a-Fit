@@ -102,6 +102,8 @@ footer {
 }
 .note strong { color:var(--ink); }
 @media (max-width:520px) { .wrap { padding:2.25rem 1.25rem 3.5rem; } .topbar { padding:1rem 1.25rem; } }
+/* Five menu links fit on one line on a small phone (16 Dec 2026). */
+@media (max-width:400px) { .nav { gap:0.85rem; } }
 </style>
 </head>
 <body>
@@ -109,6 +111,8 @@ footer {
     <a class="logo" href="/">pr&ecirc;t-&agrave;-<em>fit</em></a>
     <nav class="nav">
       <a href="/guides/">Guides</a>
+      <a href="/?open=about">About</a>
+      <a href="/?open=faq">FAQ</a>
       <a href="pricing.html">Pricing</a>
       <a href="/">Try it free</a>
     </nav>

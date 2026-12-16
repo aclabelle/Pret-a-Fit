@@ -598,6 +598,9 @@ button.app-logo-small:hover em, button.app-logo-small:focus-visible em { color: 
 @media (max-width: 420px) { .page-back { margin-left: 1.1rem; } }
 /* Saved and Profile mean nothing to someone who hasn't started yet. */
 body.no-profile .nav-needs-profile { display: none; }
+/* Out of gift season, "Give a gift" leaves the menu (still shown on the gift
+   screen itself, highlighted). */
+body:not(.gift-season) .nav-gifts:not([aria-current]) { display: none; }
 /* FAQ opened from the coming-soon gate stays a dead end: no menu. */
 body.gate-faq #screen-faq .app-nav { display: none; }
 
@@ -2393,6 +2396,9 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
   border-left: 2px solid var(--bark); padding: 2px 0 2px 12px; margin: 0 0 1.1rem; text-align: left;
 }
 .plan-free-note strong { color: var(--ink); font-weight: 500; }
+.plan-gift-note { font-size: 12.5px; margin: -0.4rem 0 1.1rem; text-align: left; }
+.plan-gift-note a { color: var(--bark); text-underline-offset: 3px; }
+.plan-gift-note a:hover { color: var(--ink); }
 .plan-free-note a { color: var(--bark); }
 .plan-option-detail {
   font-size: 12px;
@@ -4206,6 +4212,7 @@ function addSocialFooters() {
   // pages (15 Dec 2026).  The opening screen has no menu, so it adds FAQ.
   const siteLinks = '<a class="sf-link" href="/guides/">Guides</a>' +
     '<a class="sf-link" href="pricing.html">Pricing</a>' +
+    '<button type="button" class="sf-link" onclick="openGiftScreen()">Gifts</button>' +
     '<a class="sf-link" href="privacy.html">Privacy</a>' +
     '<a class="sf-link" href="terms.html">Terms</a>' +
     '<a class="sf-link" href="refunds.html">Refunds</a>';
@@ -4232,13 +4239,16 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 function appNavHtml(current) {
   const cur = id => id === current ? ' aria-current="page"' : '';
   const main = current === 'screen-app';
-  return `<button class="app-nav-link nav-plans"${main ? ' id="navPlans"' : ''} onclick="openPlansFromMenu()">Plans</button>
-      <button class="app-nav-link nav-needs-profile" onclick="openWishlist()"${cur('screen-wishlist')}>Saved</button>
-      <button class="app-nav-link" onclick="openGiftScreen()"${cur('screen-gift')}><span class="nav-long">Give a gift</span><span class="nav-short">Gifts</span></button>
-      <a class="app-nav-link nav-guides" href="/guides/">Guides</a>
+  // Order (16 Dec 2026): information first, in the same order as the guides'
+  // and policy pages' menus; then Gifts (for anyone); then everything about
+  // you, next to the account circle.
+  return `<a class="app-nav-link nav-guides" href="/guides/">Guides</a>
       <button class="app-nav-link nav-wide-only" onclick="goTo('screen-about')"${cur('screen-about')}>About</button>
       <button class="app-nav-link" onclick="openFaq()"${cur('screen-faq')}>FAQ</button>
       <button class="app-nav-link nav-wide-only" onclick="goTo('screen-contact')"${cur('screen-contact')}>Contact</button>
+      <button class="app-nav-link nav-gifts" onclick="openGiftScreen()"${cur('screen-gift')}><span class="nav-long">Give a gift</span><span class="nav-short">Gifts</span></button>
+      <button class="app-nav-link nav-plans"${main ? ' id="navPlans"' : ''} onclick="openPlansFromMenu()">Plans</button>
+      <button class="app-nav-link nav-needs-profile" onclick="openWishlist()"${cur('screen-wishlist')}>Saved</button>
       <button class="app-nav-link nav-needs-profile" onclick="openProfile()"${cur('screen-profile')}><span class="nav-long">Edit profile</span><span class="nav-short">Profile</span></button>
       <div class="user-avatar-wrap"${main ? ' id="userAvatarWrap"' : ''} style="display:none;">
         <button class="user-avatar"${main ? ' id="userAvatarBtn"' : ''} onclick="handleUserMenu()" title="Account"></button>
@@ -4256,6 +4266,27 @@ function buildAppNavs() {
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', buildAppNavs); else buildAppNavs();
 
+/* "Give a gift" is in the menu only in gift season (16 Dec 2026): 15
+   November to 31 December, the two weeks before Valentine's Day, and the two
+   weeks before Mother's Day where the visitor is (March in the UK, May in
+   most other places; both when we can't tell).  The rest of the year gifts
+   are in the Plans window, on Pricing, on Profile and in the footer.  Worked
+   out from today's date in the visitor's browser, every year. */
+function giftSeason(now) {
+  const d = dayStart(now || new Date()), y = d.getFullYear();
+  const before = (day, days) => { const e = dayStart(day); return d <= e && (e - d) / 86400000 <= days; };
+  if (d >= new Date(y, 10, 15)) return true;
+  if (before(new Date(y, 1, 14), 14)) return true;
+  let region = '';
+  try { region = currencyForLocation(profile.location) || ''; } catch (e) {}
+  if (!region && visitorCountry) region = visitorCountry === 'GB' ? 'GBP' : (visitorCountry === 'US' ? 'USD' : 'other');
+  const uk = easterSunday(y); uk.setDate(uk.getDate() - 21);
+  const mothers = (HOLIDAYS.find(h => h.id === 'mothers') || {}).regions || [];
+  if ((!region || region === 'GBP') && before(uk, 14)) return true;
+  if ((!region || mothers.includes(region)) && before(nthWeekdayOf(y, 5, 0, 2), 14)) return true;
+  return false;
+}
+
 // Where "home" is: the search once someone has a profile, else the start.
 function goHome() {
   if (document.body.classList.contains('gate-faq')) { goTo('screen-comingsoon'); return; }
@@ -4270,11 +4301,14 @@ function goHome() {
    functions, so they show up to date. */
 const NAV_PAGES = ['screen-hero', 'screen-comingsoon', 'screen-app', 'screen-profile', 'screen-wishlist', 'screen-about', 'screen-contact', 'screen-gift', 'screen-faq'];
 let navStack = [], navGoingBack = false;
+// Opened About or FAQ from a guide or policy page: Back returns there.
+let navBackToPage = false;
 const NAV_REOPEN = { 'screen-profile': () => openProfile(), 'screen-wishlist': () => openWishlist(), 'screen-gift': () => openGiftScreen() };
 function goBack() {
   const here = (document.querySelector('.screen.active') || {}).id;
   let target = navStack.pop();
   while (target && target === here) target = navStack.pop();
+  if (!target && navBackToPage && history.length > 1) { history.back(); return; }
   if (!target) { goHome(); return; }
   navGoingBack = true;
   if (NAV_REOPEN[target]) NAV_REOPEN[target](); else goTo(target);
@@ -4283,7 +4317,7 @@ function goBack() {
 function noteNavigation(fromId, toId) {
   if (!fromId || fromId === toId) return;
   if (navGoingBack) return;
-  if (toId === 'screen-app' || toId === 'screen-hero') { navStack = []; return; }
+  if (toId === 'screen-app' || toId === 'screen-hero') { navStack = []; navBackToPage = false; return; }
   if (!NAV_PAGES.includes(fromId)) return;
   navStack.push(fromId);
   if (navStack.length > 30) navStack.shift();
@@ -4333,6 +4367,7 @@ function showScreen(id) {
   }
   // Saved and Profile only appear in the menu once there's a profile.
   document.body.classList.toggle('no-profile', !profile.gender && !(clerkInstance && clerkInstance.user));
+  try { document.body.classList.toggle('gift-season', giftSeason()); } catch (e) {}
   if (id !== 'screen-faq') document.body.classList.remove('gate-faq');
   el.classList.add('active');
   setTimeout(() => el.classList.add('visible'), 20);
@@ -12442,9 +12477,22 @@ async function init() {
   // From a style guide or a policy page, someone we already know (signed
   // in, or a guest remembered on this device) goes straight to the search,
   // not the welcome-back screen (15 Dec 2026).
-  if (cameFromOwnPage() && profile.gender && !backFromGoogle &&
+  // About and FAQ from the guides' and policy pages' menus (16 Dec 2026):
+  // ?open=about, ?open=faq.  Back from there returns to the page they came
+  // from (see goBack()), not to a screen they never saw.
+  const openPage = new URLSearchParams(location.search).get('open');
+  const openInfo = openPage === 'about' || openPage === 'faq' || openPage === 'gifts';
+  if (!openInfo && cameFromOwnPage() && profile.gender && !backFromGoogle &&
       document.getElementById('screen-hero').classList.contains('active')) {
     goTo('screen-app');
+  }
+  if (!backFromGoogle && openInfo) {
+    visitSteps.sent.add('hero');   // they didn't see the opening screen
+    if (openPage === 'about') goTo('screen-about');
+    else if (openPage === 'gifts') openGiftScreen();   // Pricing, and "See your gifts" in emails
+    else openFaq();
+    navStack = [];
+    navBackToPage = cameFromOwnPage();
   }
   stepsReady();
 
@@ -12478,10 +12526,8 @@ async function init() {
     else goToSignIn('screen-wishlist');
   }
 
-  // "See your gifts" in the gift confirmation email.
-  if (new URLSearchParams(location.search).get('open') === 'gifts') {
-    setTimeout(openGiftScreen, 400);
-  }
+  // "See your gifts" in the gift confirmation email (?open=gifts) is
+  // handled above, with About and FAQ.
 
   // Arrived with a gift link (?gift=…): show what it is and offer to claim it.
   // (If enterApp() has just opened it after a Google sign-in, this does nothing.)
@@ -12913,6 +12959,8 @@ async function joinWaitlist() {
     <!-- What's free, for anyone not subscribed (11 Dec 2026): a tester on a
          phone saw only the paid plans here and couldn't tell what was free. -->
     <p class="plan-free-note" id="planFreeNote" style="display:none;"></p>
+    <!-- Gifts live here outside gift season (16 Dec 2026). -->
+    <p class="plan-gift-note"><a href="#" onclick="closePlanModal(); openGiftScreen(); return false;">Or give Prêt-à-Fit as a gift &rarr;</a></p>
     <p class="plan-legal" id="planCodeNote" style="display:none;color:var(--bark);margin-bottom:0.9rem;"></p>
 
     <div id="planConsentWrap">
