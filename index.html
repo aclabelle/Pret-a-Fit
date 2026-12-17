@@ -524,6 +524,14 @@ select.text-input { cursor: pointer; }
 .quick-chip.selected { background: var(--linen); border-color: var(--ink); color: var(--ink); }
 
 .field-hint { font-size: 11px; color: var(--dust); margin-bottom: 1rem; letter-spacing: 0.04em; }
+/* Tops and bottoms sizes (17 Dec 2026): two fields side by side, in the
+   place of "Your size". */
+.size-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem; }
+.size-split-btn {
+  background: none; border: none; padding: 0; cursor: pointer; text-align: left;
+  font: inherit; font-size: 12px; color: var(--bark); text-decoration: underline; text-underline-offset: 3px;
+}
+.size-split-btn:hover, .size-split-btn:focus-visible { color: var(--ink); }
 
 /* ── Toggle ── */
 .toggle-row {
@@ -3437,9 +3445,17 @@ a.app-nav-link { text-decoration: none; display: inline-block; }
           <option value="AU">AU sizing</option>
         </select>
       </div>
-      <div class="field">
+      <div class="field" id="sizeOneField">
         <label>Your size</label>
         <select class="text-input" id="sizeValue"></select>
+      </div>
+      <!-- Different sizes on top and bottom (17 Dec 2026): hidden until asked for. -->
+      <div class="size-two" id="sizeTwoFields" style="display:none;grid-column:1/-1;">
+        <div class="field"><label>Tops</label><select class="text-input" id="sizeTopValue"></select></div>
+        <div class="field"><label>Bottoms</label><select class="text-input" id="sizeBottomValue"></select></div>
+      </div>
+      <div class="field" style="grid-column:1/-1;margin-top:-0.6rem;">
+        <button type="button" class="size-split-btn" id="sizeSplitBtn" onclick="toggleSizeSplit('')">My tops and bottoms are different sizes</button>
       </div>
       <div class="field" style="grid-column:1/-1;">
         <label>Height <span style="color:var(--dust);font-weight:400;">(optional)</span></label>
@@ -4648,12 +4664,72 @@ const sizeSystems = {
   AU_men: ['XS','S','M','L','XL','XXL']
 };
 
+// The sizes to offer for a sizing system, for this person.  The questions
+// and Profile use the same list (17 Dec 2026: Profile had its own, shorter
+// one, which could quietly change a size of 18 or 1X when editing).
+function sizeOptionsFor(sys) {
+  const g = profile.gender === 'men' ? 'men' : 'women';
+  return sizeSystems[`${sys}_${g}`] || sizeSystems[`${sys}_women`] || sizeSystems.US_women;
+}
+function sizeSelectHtml(sys, current, placeholder) {
+  const opts = sizeOptionsFor(sys).slice();
+  if (current && !opts.includes(current)) opts.unshift(current);   // never lose a saved size
+  return (placeholder ? `<option value="">${placeholder}</option>` : '') +
+    opts.map(v => `<option value="${esc(v)}"${v === current ? ' selected' : ''}>${esc(v)}</option>`).join('');
+}
+
+/* ── Different sizes on top and bottom (17 Dec 2026) ─────────────────────
+   Optional: "My tops and bottoms are different sizes" swaps the one size for
+   Tops and Bottoms.  Kept as profile.sizeTop / profile.sizeBottom (only when
+   they differ); profile.size stays the tops size for anything that wants
+   one.  Searches size each piece by what it covers, and one-piece garments
+   for the larger half (sizePromptText()). */
+function sizesDiffer() {
+  return !!(profile.sizeTop && profile.sizeBottom && profile.sizeTop !== profile.sizeBottom);
+}
+function sizeSummary() {          // for people: "Tops 8 · Bottoms 12" or "10"
+  return sizesDiffer() ? `Tops ${profile.sizeTop} · Bottoms ${profile.sizeBottom}` : (profile.size || '');
+}
+function sizePromptText() {       // for the search
+  const sys = profile.sizeSystem || '';
+  if (!sizesDiffer()) return `${profile.size} ${sys}`.trim();
+  return `tops ${profile.sizeTop} and bottoms ${profile.sizeBottom} (${sys} sizing) — they wear different sizes on top and bottom.  ` +
+    'Size each piece by what it covers: tops, shirts, knitwear, jackets and coats by the tops size; trousers, jeans, skirts and shorts by the bottoms size.  ' +
+    'For dresses, jumpsuits and other one-piece garments, size for the larger of the two, and favour pieces that can take the difference: wrap styles, stretch, fit-and-flare or adjustable waists, or matching separates sold individually.  ' +
+    'In sizeNote, always say which size to buy for that piece, and for a one-piece garment, why';
+}
+function setSizeSplit(on, prefix) {   // prefix '' (questions) or 'profile' (Profile)
+  const ids = prefix === 'profile'
+    ? { one: 'profileSizeOneField', two: 'profileSizeTwoFields', btn: 'profileSizeSplitBtn' }
+    : { one: 'sizeOneField', two: 'sizeTwoFields', btn: 'sizeSplitBtn' };
+  const one = document.getElementById(ids.one), two = document.getElementById(ids.two), btn = document.getElementById(ids.btn);
+  if (!one || !two || !btn) return;
+  one.style.display = on ? 'none' : '';
+  two.style.display = on ? '' : 'none';
+  btn.dataset.on = on ? '1' : '';
+  btn.textContent = on ? 'Use one size for everything' : 'My tops and bottoms are different sizes';
+  // Sizing system takes the whole row, with Tops and Bottoms side by side below.
+  const sysEl = document.getElementById(prefix === 'profile' ? 'profileSizeSysEdit' : 'sizeSystem');
+  if (sysEl && sysEl.closest('.field')) sysEl.closest('.field').style.gridColumn = on ? '1 / -1' : '';
+}
+function toggleSizeSplit(prefix) {
+  const btn = document.getElementById(prefix === 'profile' ? 'profileSizeSplitBtn' : 'sizeSplitBtn');
+  const on = !(btn && btn.dataset.on);
+  // Start both from the one size they'd picked, so they only change one.
+  const oneSel = document.getElementById(prefix === 'profile' ? 'profileSizeEdit' : 'sizeValue');
+  const t = document.getElementById(prefix === 'profile' ? 'profileSizeTopEdit' : 'sizeTopValue');
+  const b = document.getElementById(prefix === 'profile' ? 'profileSizeBottomEdit' : 'sizeBottomValue');
+  if (on && oneSel && oneSel.value) { if (t && !t.value) t.value = oneSel.value; if (b && !b.value) b.value = oneSel.value; }
+  if (!on && oneSel && t && t.value) oneSel.value = t.value;
+  setSizeSplit(on, prefix);
+}
+
 function updateSizeOptions() {
   const sys = document.getElementById('sizeSystem').value;
-  const g = profile.gender === 'men' ? 'men' : 'women';
-  const opts = sizeSystems[`${sys}_${g}`] || sizeSystems[`${sys}_women`];
-  document.getElementById('sizeValue').innerHTML =
-    '<option value="">Select size</option>' + opts.map(s => `<option>${s}</option>`).join('');
+  ['sizeValue', 'sizeTopValue', 'sizeBottomValue'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = sizeSelectHtml(sys, '', 'Select size');
+  });
 }
 document.getElementById('sizeSystem').addEventListener('change', updateSizeOptions);
 updateSizeOptions();
@@ -5242,7 +5318,16 @@ function chooseCurrency(code) {
 /* ── Complete onboarding → show auth screen ── */
 function completeOnboarding() {
   profile.sizeSystem = document.getElementById('sizeSystem').value;
-  profile.size = document.getElementById('sizeValue').value;
+  if (document.getElementById('sizeSplitBtn').dataset.on) {
+    const t = document.getElementById('sizeTopValue').value, b = document.getElementById('sizeBottomValue').value;
+    if (!t || !b) { alert('Please select your size for tops and for bottoms.'); return; }
+    profile.size = t;
+    profile.sizeTop = t !== b ? t : '';
+    profile.sizeBottom = t !== b ? b : '';
+  } else {
+    profile.size = document.getElementById('sizeValue').value;
+    profile.sizeTop = ''; profile.sizeBottom = '';
+  }
   profile.location = document.getElementById('locationInput').value.trim();
   if (!profile.size) { alert('Please select your size.'); return; }
   if (!profile.location) { alert('Please enter your shipping location.'); return; }
@@ -5272,6 +5357,8 @@ function profileForSaving() {
     retailers: profile.retailers,
     sizeSystem: profile.sizeSystem,
     size: profile.size,
+    sizeTop: profile.sizeTop || '',
+    sizeBottom: profile.sizeBottom || '',
     location: profile.location,
     height: profile.height,
     dueMonth: profile.dueMonth,
@@ -5530,7 +5617,12 @@ function repaintQuizFromProfile() {
     if (sys && profile.sizeSystem) sys.value = profile.sizeSystem;
     updateSizeOptions();
     const size = document.getElementById('sizeValue');
-    if (size && profile.size) size.value = profile.size;
+    if (size && profile.size) size.innerHTML = sizeSelectHtml(sys.value, profile.size, 'Select size');
+    if (sizesDiffer()) {
+      document.getElementById('sizeTopValue').innerHTML = sizeSelectHtml(sys.value, profile.sizeTop, 'Select size');
+      document.getElementById('sizeBottomValue').innerHTML = sizeSelectHtml(sys.value, profile.sizeBottom, 'Select size');
+    }
+    setSizeSplit(sizesDiffer(), '');
     const loc = document.getElementById('locationInput');
     if (loc && profile.location) loc.value = profile.location;
   } catch (e) {
@@ -6759,7 +6851,7 @@ function buildFitCheckPrompt() {
   const notes = joinNotes(
     profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '',
     profile.muses.length ? `Style muses: ${profile.muses.join(', ')}.` : '',
-    profile.size ? `Usual size: ${profile.size} ${profile.sizeSystem}.` : '',
+    profile.size ? `Usual size: ${sizePromptText()}.` : '',
     session.fitCheckContext ? `Context from the user: "${session.fitCheckContext}".` : ''
   );
 
@@ -7220,7 +7312,7 @@ User profile:
 - Gender: ${profile.gender}
 - Body type: ${profile.body}
 - ${heightNote()}${pregnancyNote() ? '\n- ' + pregnancyNote() : ''}
-- Size: ${profile.size} ${profile.sizeSystem}
+- Size: ${sizePromptText()}
 - Ships to: ${profile.location}
 - Budget: ${budgetLine()}
 ${notes}
@@ -7271,7 +7363,7 @@ User profile:
 - Gender: ${profile.gender}
 - Body type: ${profile.body}
 - ${heightNote()}${pregnancyNote() ? '\n- ' + pregnancyNote() : ''}
-- Size: ${profile.size} ${profile.sizeSystem}
+- Size: ${sizePromptText()}
 - Ships to: ${profile.location}
 - Budget: ${budgetLine()}
 ${notes}
@@ -7318,7 +7410,7 @@ User profile:
 - Gender: ${profile.gender}
 - Body: ${profile.body}
 - ${heightNote()}${pregnancyNote() ? '\n- ' + pregnancyNote() : ''}
-- Size: ${profile.size} ${profile.sizeSystem}
+- Size: ${sizePromptText()}
 - Ships to: ${profile.location}
 - Budget: ${budgetLine()}
 ${notes}
@@ -7339,7 +7431,7 @@ Find ${count} real clothing items:
 - Body: ${profile.body}
 - ${heightNote()}${pregnancyNote() ? '\n- ' + pregnancyNote() : ''}
 - Occasion: ${occasion}
-- Size: ${profile.size} ${profile.sizeSystem}
+- Size: ${sizePromptText()}
 - Ships to: ${profile.location}
 - Budget: ${budgetLine()}
 ${notes}
@@ -7383,7 +7475,7 @@ User profile:
 - Gender: ${profile.gender}
 - Body: ${profile.body}
 - ${heightNote()}${pregnancyNote() ? '\n- ' + pregnancyNote() : ''}
-- Size: ${profile.size} ${profile.sizeSystem}
+- Size: ${sizePromptText()}
 - Ships to: ${profile.location}
 - Budget: ${budget}
 ${notes}
@@ -11565,7 +11657,7 @@ function openProfile() {
   renderAvoidRow();
 
   // Size
-  document.getElementById('profileSize').textContent = profile.size || '—';
+  document.getElementById('profileSize').textContent = sizeSummary() || '—';
   document.getElementById('profileSizeSystem').textContent = profile.sizeSystem || '—';
   document.getElementById('profileLocation').textContent = profile.location || '—';
   const hBand = getHeightBands().find(b => b.value === profile.height);
@@ -11716,27 +11808,26 @@ function editProfileField(field) {
 
   } else if (field === 'sizing') {
     heading.textContent = 'Change size & location';
-    const sizeOpts = {
-      US: ['XXS','XS','S','M','L','XL','XXL','0','2','4','6','8','10','12','14','16'],
-      UK: ['4','6','8','10','12','14','16','18','20'],
-      EU: ['32','34','36','38','40','42','44','46'],
-      AU: ['4','6','8','10','12','14','16','18','20']
-    };
     const sys = profile.sizeSystem || 'US';
-    const sizes = sizeOpts[sys] || sizeOpts.US;
+    const split = sizesDiffer();
     body.innerHTML = `
       <div class="form-grid" style="margin-bottom:0;">
-        <div class="field">
+        <div class="field"${split ? ' style="grid-column:1/-1;"' : ''}>
           <label>Sizing system</label>
           <select class="text-input" id="profileSizeSysEdit" onchange="updateProfileSizeOptions()">
             ${['US','UK','EU','AU'].map(s => `<option value="${s}" ${sys === s ? 'selected' : ''}>${s} sizing</option>`).join('')}
           </select>
         </div>
-        <div class="field">
+        <div class="field" id="profileSizeOneField"${split ? ' style="display:none;"' : ''}>
           <label>Your size</label>
-          <select class="text-input" id="profileSizeEdit">
-            ${sizes.map(s => `<option value="${s}" ${profile.size === s ? 'selected' : ''}>${s}</option>`).join('')}
-          </select>
+          <select class="text-input" id="profileSizeEdit">${sizeSelectHtml(sys, profile.size, '')}</select>
+        </div>
+        <div class="size-two" id="profileSizeTwoFields" style="grid-column:1/-1;${split ? '' : 'display:none;'}">
+          <div class="field"><label>Tops</label><select class="text-input" id="profileSizeTopEdit">${sizeSelectHtml(sys, split ? profile.sizeTop : '', 'Select size')}</select></div>
+          <div class="field"><label>Bottoms</label><select class="text-input" id="profileSizeBottomEdit">${sizeSelectHtml(sys, split ? profile.sizeBottom : '', 'Select size')}</select></div>
+        </div>
+        <div class="field" style="grid-column:1/-1;margin-top:-0.6rem;">
+          <button type="button" class="size-split-btn" id="profileSizeSplitBtn" data-on="${split ? '1' : ''}" onclick="toggleSizeSplit('profile')">${split ? 'Use one size for everything' : 'My tops and bottoms are different sizes'}</button>
         </div>
         <div class="field" style="grid-column:1/-1;">
           <label>Shipping location</label>
@@ -11844,14 +11935,9 @@ function removeProfileRetailer(i) {
 
 function updateProfileSizeOptions() {
   const sys = document.getElementById('profileSizeSysEdit').value;
-  const sizeOpts = {
-    US: ['XXS','XS','S','M','L','XL','XXL','0','2','4','6','8','10','12','14','16'],
-    UK: ['4','6','8','10','12','14','16','18','20'],
-    EU: ['32','34','36','38','40','42','44','46'],
-    AU: ['4','6','8','10','12','14','16','18','20']
-  };
-  const sel = document.getElementById('profileSizeEdit');
-  sel.innerHTML = (sizeOpts[sys] || sizeOpts.US).map(s => `<option value="${s}">${s}</option>`).join('');
+  document.getElementById('profileSizeEdit').innerHTML = sizeSelectHtml(sys, '', '');
+  document.getElementById('profileSizeTopEdit').innerHTML = sizeSelectHtml(sys, '', 'Select size');
+  document.getElementById('profileSizeBottomEdit').innerHTML = sizeSelectHtml(sys, '', 'Select size');
 }
 
 function saveProfileEdit() {
@@ -11907,7 +11993,16 @@ function saveProfileEdit() {
 
   } else if (profileEditField === 'sizing') {
     profile.sizeSystem = document.getElementById('profileSizeSysEdit').value;
-    profile.size = document.getElementById('profileSizeEdit').value;
+    if (document.getElementById('profileSizeSplitBtn').dataset.on) {
+      const t = document.getElementById('profileSizeTopEdit').value, b = document.getElementById('profileSizeBottomEdit').value;
+      if (!t || !b) { alert('Please select your size for tops and for bottoms.'); return; }
+      profile.size = t;
+      profile.sizeTop = t !== b ? t : '';
+      profile.sizeBottom = t !== b ? b : '';
+    } else {
+      profile.size = document.getElementById('profileSizeEdit').value;
+      profile.sizeTop = ''; profile.sizeBottom = '';
+    }
     profile.location = document.getElementById('profileLocationEdit').value.trim();
     // profile.height is set directly by selectSingle() when a band is tapped
     applyDefaultCurrency();   // follows the new location unless they've picked one
@@ -12078,7 +12173,7 @@ function buildShoppingGuidePrompt() {
   const notes = joinNotes(
     profile.vibes.length ? `Style vibes: ${profile.vibes.join(', ')}.` : '',
     profile.muses.length ? `Style muses: ${profile.muses.join(', ')}. Let these shape the tone of the advice, not override what genuinely suits them.` : '',
-    profile.size ? `Usual size: ${profile.size} ${profile.sizeSystem}.` : ''
+    profile.size ? `Usual size: ${sizePromptText()}.` : ''
   );
 
   return `You are a warm, experienced personal stylist writing a short reference guide for one specific client.  They are about to go shopping IN A PHYSICAL SHOP, where there is no filter, no search box and no one to ask.  Your guide is what they will pull up on their phone in front of a rail of clothes.
