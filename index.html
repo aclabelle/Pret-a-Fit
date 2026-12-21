@@ -5359,6 +5359,8 @@ function profileForSaving() {
     size: profile.size,
     sizeTop: profile.sizeTop || '',
     sizeBottom: profile.sizeBottom || '',
+    eyeColour: profile.eyeColour || '',
+    hairColour: profile.hairColour || '',
     location: profile.location,
     height: profile.height,
     dueMonth: profile.dueMonth,
@@ -10572,12 +10574,45 @@ const colourPalettes = {
 
 /* What searches, fit checks and the guide are told about someone's palette.
    '' when we know nothing.  `extra` is added only when there is a palette. */
+/* ── Eye and hair colour (21 Dec 2026) ──────────────────────────────────
+   Optional, set in Profile.  They don't change the palette: eyes say which
+   colours to reach for to make them stand out; hair (as it is now, dyed or
+   not) says how much contrast suits them and what to be careful with near
+   the face.  Used by every search, Fit Check and the styling notes. */
+const EYE_COLOURS = [
+  { value: 'dark brown', label: 'Dark brown', bringOut: 'teal, cobalt, emerald, purple and gold' },
+  { value: 'light brown', label: 'Light brown or amber', bringOut: 'teal, olive, warm greens, gold and purple' },
+  { value: 'hazel', label: 'Hazel', bringOut: 'olive, moss and emerald greens for the green flecks, gold and warm browns for the amber, and plum' },
+  { value: 'green', label: 'Green', bringOut: 'plum, burgundy, aubergine, rosy pinks and copper, or olive and emerald to echo them' },
+  { value: 'blue', label: 'Blue', bringOut: 'copper, rust, coral and warm browns, or navy and cornflower to echo them' },
+  { value: 'grey', label: 'Grey', bringOut: 'charcoal, silver, soft blues and smoky purples' }
+];
+const HAIR_COLOURS = [
+  { value: 'black', label: 'Black', note: 'can carry high contrast — black and white, strong jewel tones, crisp pairings; very soft pastels near the face can look washed out' },
+  { value: 'dark brown', label: 'Dark brown', note: 'can carry high contrast — black and white, strong jewel tones, crisp pairings; very soft pastels near the face can look washed out' },
+  { value: 'brown', label: 'Mid or light brown', note: 'suits medium contrast — most mid-depth colours work; very stark black-and-white pairings near the face can overpower' },
+  { value: 'blonde', label: 'Blonde', note: 'pale yellow, beige and camel right by the face can blend into the hair — go a step deeper or clearer there' },
+  { value: 'red', label: 'Red or auburn', note: 'emerald, teal, forest green and navy look striking; bright reds, oranges and hot pinks near the face can clash' },
+  { value: 'grey', label: 'Grey, silver or white', note: 'clear jewel tones, navy, charcoal and crisp white look fresh; beige and khaki near the face can look drab' }
+];
+function eyeColour() { return EYE_COLOURS.find(e => e.value === profile.eyeColour) || null; }
+function hairColour() { return HAIR_COLOURS.find(h => h.value === profile.hairColour) || null; }
+// For the search: one or two sentences, or ''.
+function colouringDetailsNote() {
+  const e = eyeColour(), h = hairColour(), out = [];
+  if (e) out.push(`Eyes: ${e.value}.  Where it fits their palette, favour colours that make their eyes stand out (${e.bringOut}), especially in pieces worn near the face, and say so in whyItWorks when a piece does this.`);
+  if (h) out.push(`Hair (as it is now): ${h.value}.  It ${h.note}.  Weigh this for anything worn near the face.`);
+  if (out.length) out.push('These refine the palette; they never override it.');
+  return out.join('  ');
+}
 function colourPromptLine(extra) {
+  const more = [extra, colouringDetailsNote()].filter(Boolean).join('  ');
   const p = colourPalettes[profile.colourTone];
-  if (p) return `Colour palette: ${p.season} — ${p.prompt}${extra ? '  ' + extra : ''}`;
-  if (profile.colourTone === 'unsure') return 'Colour palette: not sure yet — recommend a broad range of versatile colours.';
-  if (profile.colourSeason) return `Colour palette: ${profile.colourSeason}.${extra ? '  ' + extra : ''}`;
-  return '';
+  if (p) return `Colour palette: ${p.season} — ${p.prompt}${more ? '  ' + more : ''}`;
+  if (profile.colourTone === 'unsure') return 'Colour palette: not sure yet — recommend a broad range of versatile colours.' + (more ? '  ' + more : '');
+  if (profile.colourSeason) return `Colour palette: ${profile.colourSeason}.${more ? '  ' + more : ''}`;
+  // No palette yet: still pass the eyes and hair, and say the palette is unknown.
+  return colouringDetailsNote() ? 'Colour palette: not provided — keep palette advice general.  ' + colouringDetailsNote() : '';
 }
 
 /* Short name for the palette, e.g. "deep & warm" — for sentences. */
@@ -11649,6 +11684,10 @@ function openProfile() {
   // Vibes
   document.getElementById('profileVibes').textContent = profile.vibes.length ? profile.vibes.join(', ') : '—';
 
+  // Eyes and hair
+  const eh = [eyeColour() ? eyeColour().label + ' eyes' : '', hairColour() ? hairColour().label + ' hair' : ''].filter(Boolean);
+  document.getElementById('profileEyesHair').textContent = eh.length ? eh.join(' · ') : 'Not added (optional)';
+
   // Muses
   document.getElementById('profileMuses').textContent = profile.muses.length ? profile.muses.join(', ') : '—';
 
@@ -11752,6 +11791,15 @@ function editProfileField(field) {
     body.innerHTML = assessmentChoicesHtml('colour') + refine + `<div class="chip-grid">${opts.map(o =>
       `<button class="chip ${profile.colourTone === o.value ? 'selected' : ''}" onclick="profileTempSet('colourTone','${o.value}',this)">${o.label}</button>`
     ).join('')}</div>`;
+
+  } else if (field === 'eyesHair') {
+    heading.textContent = 'Eye & hair colour';
+    const chips = (list, key, cur) => `<div class="chip-grid">${list.map(o =>
+      `<button class="chip ${cur === o.value ? 'selected' : ''}" onclick="profileTempToggle('${key}','${o.value}',this)">${esc(o.label)}</button>`).join('')}</div>`;
+    body.innerHTML = `
+      <p class="profile-edit-note" style="font-size:12px;color:var(--dust);line-height:1.7;margin:0 0 14px;">Optional.  We use these for colours that bring out your eyes, and for what works next to your hair.  Your palette stays the same.  Tap a choice again to clear it.</p>
+      <div class="field"><label>Eye colour</label>${chips(EYE_COLOURS, 'eyeColour', profile.eyeColour)}</div>
+      <div class="field" style="margin-top:14px;"><label>Hair colour <span style="color:var(--dust);font-weight:400;">(as it is now, dyed or not)</span></label>${chips(HAIR_COLOURS, 'hairColour', profile.hairColour)}</div>`;
 
   } else if (field === 'vibes') {
     heading.textContent = 'Change style vibes';
@@ -11860,6 +11908,15 @@ function editProfileField(field) {
 
 let profileTempValues = {};
 
+// Like profileTempSet(), but tapping the chosen chip again clears it.
+function profileTempToggle(key, val, el) {
+  const was = el.classList.contains('selected');
+  el.closest('.chip-grid').querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
+  if (was) { profileTempValues[key] = ''; return; }
+  el.classList.add('selected');
+  profileTempValues[key] = val;
+}
+
 function profileTempSet(key, val, el) {
   profileTempValues[key] = val;
   el.closest('.chip-grid').querySelectorAll('.chip').forEach(c => c.classList.remove('selected'));
@@ -11960,6 +12017,10 @@ function saveProfileEdit() {
       const palette = colourPalettes[profile.colourTone];
       if (palette) profile.colourSeason = palette.season;
     }
+
+  } else if (profileEditField === 'eyesHair') {
+    if ('eyeColour' in profileTempValues) profile.eyeColour = profileTempValues.eyeColour;
+    if ('hairColour' in profileTempValues) profile.hairColour = profileTempValues.hairColour;
 
   } else if (profileEditField === 'vibes') {
     const selected = document.querySelectorAll('#profileEditBody .chip.selected');
@@ -12119,6 +12180,8 @@ function guideSignature() {
     profile.body,
     profile.colourTone,
     profile.colourSeason,
+    profile.eyeColour || '',
+    profile.hairColour || '',
     profile.height,
     [...profile.vibes].sort().join('|'),
     [...profile.muses].sort().join('|')
@@ -12205,11 +12268,13 @@ Fields — the word caps are firm.  Stay under them, but never pad an item out t
 - "fittingRoom": array of 4 things to check in the mirror before buying, each under 15 words and phrased as a direct instruction.  Choose the checks most likely to catch a piece that will be returned.
 - "signaturePieces": array of 5 shopping-list items, each under 12 words, each the ideal version of a wardrobe staple for them (e.g. "high-rise wide-leg trouser in camel, full length").
 - "labelTip": one sentence under 25 words on what to look for on the label or size tag given their height and usual size.
+- "eyes": ${eyeColour() ? 'one sentence under 20 words naming two or three colours that will make their ' + eyeColour().value + ' eyes stand out, and where to wear them.' : 'leave as an empty string.'}
+- "hair": ${hairColour() ? 'one sentence under 20 words on what their ' + hairColour().value + ' hair means near the face: how much contrast suits them, or what to be careful with.' : 'leave as an empty string.'}
 
 Do not use web search.  Do not look anything up.  Write only from the profile above.
 
 Respond ONLY with valid JSON, no markdown and no preamble:
-{"headline":"...","silhouettes":["..."],"proportions":["..."],"colours":[{"name":"...","note":"..."}],"coloursCareful":["..."],"fabricsPatterns":["..."],"fittingRoom":["..."],"signaturePieces":["..."],"labelTip":"..."}`;
+{"headline":"...","silhouettes":["..."],"proportions":["..."],"colours":[{"name":"...","note":"..."}],"coloursCareful":["..."],"fabricsPatterns":["..."],"fittingRoom":["..."],"signaturePieces":["..."],"labelTip":"...","eyes":"...","hair":"..."}`;
 }
 
 async function generateShoppingGuide() {
@@ -12363,6 +12428,7 @@ function renderShoppingGuide() {
     ${listBlock('Reach for', g.silhouettes)}
     ${listBlock('Length & proportion', g.proportions)}
     ${coloursHtml}
+    ${listBlock('Your eyes & hair', [g.eyes, g.hair].filter(x => typeof x === 'string' && x.trim()))}
     ${listBlock('Wear with care', g.coloursCareful)}
     ${listBlock('Fabric & pattern', g.fabricsPatterns)}
     ${listBlock('In the fitting room', g.fittingRoom)}
@@ -12399,6 +12465,7 @@ function shoppingGuideAsText() {
     colours.forEach(c => lines.push('- ' + c.name + (c.note ? ' — ' + c.note : '')));
     lines.push('');
   }
+  section('Your eyes & hair', [g.eyes, g.hair].filter(x => typeof x === 'string' && x.trim()));
   section('Wear with care', g.coloursCareful);
   section('Fabric & pattern', g.fabricsPatterns);
   section('In the fitting room', g.fittingRoom);
@@ -12745,6 +12812,13 @@ async function joinWaitlist() {
         <div class="profile-row-label">Colour palette</div>
         <div class="profile-row-value" id="profileColour">—</div>
         <button class="profile-row-action" onclick="editProfileField('colour')">Edit</button>
+      </div>
+
+      <!-- Eye and hair colour (21 Dec 2026): optional, one panel. -->
+      <div class="profile-row">
+        <div class="profile-row-label">Eyes &amp; hair</div>
+        <div class="profile-row-value" id="profileEyesHair">—</div>
+        <button class="profile-row-action" onclick="editProfileField('eyesHair')">Edit</button>
       </div>
 
       <div class="profile-row">
