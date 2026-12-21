@@ -6080,7 +6080,7 @@ function limitMessageHtml(err, area) {
 function reportSearchDone(kind, shown) {
   try {
     fetch('/api/search', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ searchDone: { kind, shown } }) }).catch(() => {});
+      body: JSON.stringify({ searchDone: { kind, shown, owner: ownerDevice() } }) }).catch(() => {});
     // Nothing shown: ask for the search back (the server allows a few a day).
     if (!shown && searchTicket) {
       fetch('/api/search', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
@@ -7760,8 +7760,16 @@ function ownerDevice() {
     return staff || localStorage.getItem('pafOwnerDevice') === '1';
   } catch (e) { return staff; }
 }
+// Robots: search-engine crawlers, link previews and automated browsers run
+// pages too.  Left out of the visitor steps (21 Dec 2026).
+function looksAutomated() {
+  try {
+    if (navigator.webdriver) return true;
+    return /bot|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|embedly|quora link/i.test(navigator.userAgent || '');
+  } catch (e) { return false; }
+}
 function sendStep(name) {
-  if (ownerDevice()) return;
+  if (ownerDevice() || looksAutomated()) return;
   try {
     fetch('/api/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
       body: JSON.stringify(name === 'visit' ? { step: name, src: visitSource() } : { step: name }) }).catch(() => {});

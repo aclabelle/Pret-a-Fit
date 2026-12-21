@@ -1226,7 +1226,9 @@ export default async function handler(req, res) {
     const d = req.body.searchDone || {};
     const kind = String(d.kind || 'other').replace(/[^a-z]/gi, '').slice(0, 12) || 'other';
     const shown = Math.max(0, Math.min(50, parseInt(d.shown, 10) || 0));
-    await addStats({ ['done_' + kind]: 1, ['shown_' + kind]: shown, done_nothing: shown === 0 ? 1 : 0 });
+    // done_owner (21 Dec 2026): the owner's own searches, as the app says.
+    // Only for the report's "of which yours"; a false claim only hides a count.
+    await addStats({ ['done_' + kind]: 1, ['shown_' + kind]: shown, done_nothing: shown === 0 ? 1 : 0, done_owner: d.owner === true ? 1 : 0 });
     return res.status(200).json({ ok: true });
   }
 

@@ -65,6 +65,10 @@ export function figures(week, prev) {
     perSearch: done ? searchCost(t) / done : 0,
     prevPerSearch: prevDone ? searchCost(p) / prevDone : 0,
     topUpRate: firstRounds ? n(t, 'calls_refill') / firstRounds : 0,
+    refills: n(t, 'calls_refill'), firstRounds,
+    ownerDone: n(t, 'done_owner'),                       // your own searches (21 Dec 2026)
+    watchPerDay: n(t, 'watch_runs') ? n(t, 'watch_checked') / n(t, 'watch_runs') : 0,
+    shopsWatchBlocked: topShops('watch_blocked'),
     invented: n(t, 'grounded_invented'), emptyReplies: n(t, 'empty_replies'),
     links: { checked: n(t, 'links_checked'), removed: n(t, 'links_removed'), unchecked: n(t, 'links_unchecked'),
              kept: n(t, 'links_kept'), photos: n(t, 'photos_found'), imgFailed: n(t, 'img_failed') },
@@ -112,14 +116,15 @@ export function buildReport(f, fromDate, toDate) {
     if (f.sources.length) add('Where visits came from', f.sources.map(([k, v]) => [SOURCE_LABELS[k] || k, v]));
   }
   add('Searches', [
-    ['Searches finished', f.done + (f.prevDone ? '  (week before: ' + f.prevDone + ')' : '')],
+    ['Searches finished', f.done + (f.ownerDone ? '  (of which yours: ' + f.ownerDone + ')' : '') + (f.prevDone ? '  (week before: ' + f.prevDone + ')' : '')],
     ...f.byKind.map(r => ['  ' + r.label, r.done + ' · ' + r.avgShown.toFixed(1) + ' pieces shown on average']),
     f.nothingShown ? ['Finished with nothing to show (not counted)', f.nothingShown] : null
   ]);
   add('AI costs', [
     ['Product searches, in all', money(f.searchCost)],
     ['Per finished search', f.done ? cents(f.perSearch) + (f.prevPerSearch ? '  (week before: ' + cents(f.prevPerSearch) + ')' : '') : '—'],
-    ['Searches that needed a top-up round', Math.round(f.topUpRate * 100) + '%'],
+    // Was "Searches that needed a top-up round: 175%" — really rounds per search.
+    ['Extra rounds to replace removed links', f.firstRounds ? f.topUpRate.toFixed(1) + ' per search  (' + f.refills + ' in ' + f.firstRounds + ' searches)' : '—'],
     ['Quizzes, photo checks, fit checks, guides', money(f.otherCost)]
   ]);
   add('Links', [
@@ -139,7 +144,8 @@ export function buildReport(f, fromDate, toDate) {
   ]);
   add('Likes and saved pieces', [
     ['👍 / 👎 on results', f.likes + ' / ' + f.dislikes],
-    ['Saved pieces checked for price and stock', f.watch.checked + (f.watch.blocked ? ' (' + f.watch.blocked + ' at shops that block the check)' : '')],
+    ['Saved pieces checked for price and stock', f.watch.checked + ' checks' + (f.watchPerDay ? ', about ' + Math.round(f.watchPerDay) + ' pieces a day' : '') + (f.watch.blocked ? '  (' + f.watch.blocked + ' blocked by the shop)' : '')],
+    f.shopsWatchBlocked.length ? ['Shops that block the check', f.shopsWatchBlocked.map(([s, v]) => s + ' ' + v).join(', ')] : null,
     ['Emails sent about saved pieces', f.watch.emails + (f.watch.emails ? ' (' + f.watch.priceDrops + ' price drops, ' + f.watch.backInStock + ' back in stock)' : '')]
   ]);
 
@@ -158,7 +164,7 @@ export function buildReport(f, fromDate, toDate) {
       s.rows.map(([a, b]) => '<tr><td style="padding:5px 8px 5px 0;border-bottom:0.5px solid #EDE6D6;vertical-align:top;">' + esc(a) +
         '</td><td style="padding:5px 0;border-bottom:0.5px solid #EDE6D6;text-align:right;vertical-align:top;color:#1C1712;">' + esc(b) + '</td></tr>').join('') +
       '</table>').join('') +
-    '<p style="font-size:11px;color:#8B6F47;margin:20px 0 0;">Costs are the AI and web-search charges only, estimated from usage.  Visitor steps are counted once per browser visit; percentages are of the step before.  Your own visits are left out on devices where you\'ve signed in with your owner account.</p>' +
+    '<p style="font-size:11px;color:#8B6F47;margin:20px 0 0;">Costs are the AI and web-search charges only, estimated from usage.  Visitor steps are counted once per browser visit; percentages are of the step before.  Your own visits are left out on devices where you\'ve signed in with your owner account, and so are robots such as search-engine crawlers.  Search and cost figures include your own searches (shown as "of which yours").</p>' +
     '</div></div>';
   return { subject, text, html };
 }

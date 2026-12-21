@@ -223,7 +223,8 @@ export async function GET(request) {
       if (lists[uid].lastEmailDay) fresh.lastEmailDay = lists[uid].lastEmailDay;
       await setJson('watch:' + uid, fresh);
     }
-    await addStats({ watch_checked: summary.checked, watch_blocked: summary.blocked, alerts_sent: summary.emails,
+    // watch_runs: one per daily run, so the report can say pieces per day.
+    await addStats({ watch_checked: summary.checked, watch_blocked: summary.blocked, alerts_sent: summary.emails, watch_runs: summary.checked ? 1 : 0,
                      alert_price: priceAlerts, alert_stock: stockAlerts }, shopBlocked);
   }
   console.log('[WATCH] ' + JSON.stringify(summary));
